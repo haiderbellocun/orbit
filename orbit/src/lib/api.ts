@@ -1718,6 +1718,31 @@ export async function patchWorkforceEventStatus(
   return handleJson(res) as Promise<WorkforceEvent>;
 }
 
+/** Actualiza los datos de una novedad (solo los campos enviados). */
+export async function updateWorkforceEvent(
+  id: string,
+  body: {
+    event_type_id?: number;
+    person_id?: number;
+    observation?: string | null;
+    start_date?: string | null;
+    end_date?: string | null;
+    start_time?: string | null;
+    end_time?: string | null;
+    status?: WorkforceEventStatus;
+  }
+): Promise<WorkforceEvent> {
+  const res = await authFetch(
+    `${BASE_URL}/workforce-events/events/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: jsonHeaders,
+      body: JSON.stringify(body),
+    }
+  );
+  return handleJson(res) as Promise<WorkforceEvent>;
+}
+
 /** @deprecated Usar patchWorkforceEventStatus */
 export async function patchWorkforceEvent(
   id: string,

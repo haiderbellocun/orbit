@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   MagnifyingGlassIcon,
@@ -6,6 +6,7 @@ import {
   InformationCircleIcon,
   ChevronDownIcon,
   XMarkIcon,
+  PencilSquareIcon,
 } from '@heroicons/react/24/solid';
 import { Header } from '@/src/components/layout/Header';
 import { cn } from '@/src/lib/utils';
@@ -20,6 +21,7 @@ import {
   getWorkforceEventTypes,
   getWorkforceEvents,
   patchWorkforceEventStatus,
+  updateWorkforceEvent,
   type WorkforceEvent,
   type WorkforceEventStatus,
   type WorkforceEventType,
@@ -89,6 +91,43 @@ export const NewsView: React.FC<NewsViewProps> = ({
   const [formEndTime, setFormEndTime] = useState('');
   const [saving, setSaving] = useState(false);
   const [formMessage, setFormMessage] = useState<string | null>(null);
+  const [editingEvent, setEditingEvent] = useState<WorkforceEvent | null>(null);
+  const formPanelRef = useRef<HTMLDivElement | null>(null);
+
+  const resetForm = () => {
+    setFormDescription('');
+    setFormStatus('NOT_TAKEN');
+    setFormStartDate('');
+    setFormEndDate('');
+    setFormStartTime('');
+    setFormEndTime('');
+    setSelectedPerson(null);
+    if (eventTypes.length > 0) setFormTypeId(String(eventTypes[0].id));
+  };
+
+  const startEdit = (ev: WorkforceEvent) => {
+    setEditingEvent(ev);
+    setSelectedPerson({
+      id: ev.person.id,
+      name: ev.person.name,
+      document: ev.person.document ?? undefined,
+    });
+    setFormTypeId(String(ev.event_type_id));
+    setFormStatus(ev.status);
+    setFormDescription(ev.observation ?? '');
+    setFormStartDate(ev.start_date ?? '');
+    setFormEndDate(ev.end_date ?? '');
+    setFormStartTime(ev.start_time ?? '');
+    setFormEndTime(ev.end_time ?? '');
+    setFormMessage(null);
+    formPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const cancelEdit = () => {
+    setEditingEvent(null);
+    resetForm();
+    setFormMessage(null);
+  };
 
   const loadEvents = useCallback(async () => {
     setLoading(true);
@@ -185,26 +224,33 @@ export const NewsView: React.FC<NewsViewProps> = ({
       setFormMessage('Seleccione un tipo de novedad.');
       return;
     }
+    if (formStartDate && formEndDate && formEndDate < formStartDate) {
+      setFormMessage('La fecha fin no puede ser anterior a la fecha inicio.');
+      return;
+    }
     setSaving(true);
     setFormMessage(null);
+    const payload = {
+      event_type_id: typeId,
+      person_id: selectedPerson.id,
+      observation: formDescription.trim() || null,
+      start_date: formStartDate.trim() || null,
+      end_date: formEndDate.trim() || null,
+      start_time: formStartTime.trim() || null,
+      end_time: formEndTime.trim() || null,
+      status: formStatus,
+    };
     try {
-      await createWorkforceEvent({
-        event_type_id: typeId,
-        person_id: selectedPerson.id,
-        observation: formDescription.trim() || null,
-        start_date: formStartDate.trim() || null,
-        end_date: formEndDate.trim() || null,
-        start_time: formStartTime.trim() || null,
-        end_time: formEndTime.trim() || null,
-        status: formStatus,
-      });
-      setFormDescription('');
-      setFormStatus('NOT_TAKEN');
-      setFormStartDate('');
-      setFormEndDate('');
-      setFormStartTime('');
-      setFormEndTime('');
-      setSelectedPerson(null);
+      if (editingEvent) {
+        await updateWorkforceEvent(editingEvent.id, payload);
+        setEditingEvent(null);
+        resetForm();
+        setFormMessage('Novedad actualizada.');
+        await loadEvents();
+        return;
+      }
+      await createWorkforceEvent(payload);
+      resetForm();
       setFormMessage('Novedad registrada.');
       await loadEvents();
     } catch (e) {
@@ -429,7 +475,11 @@ export const NewsView: React.FC<NewsViewProps> = ({
                     key={news.id}
                     initial={{ opacity: 0, x: -10 }}
                     animate={{ opacity: 1, x: 0 }}
-                    className="relative pl-6 border-l-2 border-orbit-border/50 hover:border-orbit-primary/50 transition-colors group"
+                    className={cn(
+                      'relative pl-6 border-l-2 border-orbit-border/50 hover:border-orbit-primary/50 transition-colors group',
+                      editingEvent?.id === news.id &&
+                        'border-orbit-primary bg-orbit-primary/5 rounded-r-xl py-2 pr-2'
+                    )}
                   >
                     <div
                       className={cn(
@@ -469,22 +519,33 @@ export const NewsView: React.FC<NewsViewProps> = ({
                           </p>
                         ) : null}
                       </div>
-                      <select
-                        className="glass-input shrink-0 py-1 text-xs max-w-[130px]"
-                        value={news.status}
-                        onChange={(e) =>
-                          void handleStatusChange(
-                            news.id,
-                            e.target.value as WorkforceEventStatus
-                          )
-                        }
-                      >
-                        {WORKFORCE_EVENT_STATUS_OPTIONS.map((st) => (
-                          <option key={st} value={st}>
-                            {WORKFORCE_EVENT_STATUS_LABELS[st]}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <select
+                          className="glass-input py-1 text-xs max-w-[130px]"
+                          value={news.status}
+                          onChange={(e) =>
+                            void handleStatusChange(
+                              news.id,
+                              e.target.value as WorkforceEventStatus
+                            )
+                          }
+                        >
+                          {WORKFORCE_EVENT_STATUS_OPTIONS.map((st) => (
+                            <option key={st} value={st}>
+                              {WORKFORCE_EVENT_STATUS_LABELS[st]}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => startEdit(news)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold text-orbit-primary hover:bg-orbit-primary/10 border border-orbit-primary/25 transition-colors"
+                          title="Editar novedad"
+                        >
+                          <PencilSquareIcon className="h-3.5 w-3.5" />
+                          Editar
+                        </button>
+                      </div>
                     </div>
                     <p className="text-sm text-orbit-text-secondary leading-relaxed font-medium">
                       {news.observation ?? '—'}
@@ -503,13 +564,21 @@ export const NewsView: React.FC<NewsViewProps> = ({
         </div>
 
         <div className="lg:col-span-4 space-y-6">
-          <div className="glass-panel p-6 bg-orbit-elevated border-orbit-border shadow-xl overflow-hidden relative">
+          <div
+            ref={formPanelRef}
+            className={cn(
+              'glass-panel p-6 bg-orbit-elevated border-orbit-border shadow-xl overflow-hidden relative scroll-mt-4',
+              editingEvent && 'ring-2 ring-orbit-primary/40'
+            )}
+          >
             <div className="relative z-10">
               <h3 className="font-bold mb-4 font-display text-lg text-orbit-text">
-                Registrar Novedad
+                {editingEvent ? 'Editar Novedad' : 'Registrar Novedad'}
               </h3>
               <p className="text-xs text-orbit-muted mb-6 font-medium">
-                Busque la persona y complete el reporte.
+                {editingEvent
+                  ? `Modificando la novedad registrada el ${formatEventDate(editingEvent.created_at)}.`
+                  : 'Busque la persona y complete el reporte.'}
               </p>
               <div className="space-y-4">
                 <div>
@@ -622,8 +691,22 @@ export const NewsView: React.FC<NewsViewProps> = ({
                   onClick={() => void handleSaveReport()}
                   className="glass-button-primary w-full py-3 text-sm font-bold tracking-widest uppercase disabled:opacity-50"
                 >
-                  {saving ? 'Guardando…' : 'Guardar reporte'}
+                  {saving
+                    ? 'Guardando…'
+                    : editingEvent
+                      ? 'Guardar cambios'
+                      : 'Guardar reporte'}
                 </button>
+                {editingEvent ? (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={cancelEdit}
+                    className="w-full py-2.5 text-sm font-bold rounded-xl border border-orbit-border text-orbit-text-secondary hover:bg-orbit-bg-secondary transition-colors disabled:opacity-50"
+                  >
+                    Cancelar edición
+                  </button>
+                ) : null}
               </div>
             </div>
           </div>

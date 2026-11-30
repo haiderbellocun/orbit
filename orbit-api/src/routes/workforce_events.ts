@@ -698,7 +698,12 @@ router.get("/workforce-events/events/:id/status-log", async (req, res) => {
   }
 });
 
-/** PATCH /workforce-events/events/:id — solo actualiza `status` y registra log. */
+/**
+ * PATCH /workforce-events/events/:id — actualización parcial de la novedad.
+ * Campos editables: status, event_type_id, person_id, observation,
+ * start_date, end_date, start_time, end_time. Solo se modifican los campos
+ * presentes en el body. Los cambios de estado quedan en event_status_log.
+ */
 router.patch("/workforce-events/events/:id", async (req, res) => {
   try {
     const scope = requireNewsScope(req, res);
@@ -721,52 +726,11 @@ router.patch("/workforce-events/events/:id", async (req, res) => {
     const schoolT = qualifiedCoreTable(mode, "school");
     const scopePart = scopeSql(scope, "ap", "sch", 2);
 
-    const b = req.body as Record<string, unknown>;
-    const disallowedKeys = [
-      "observation",
-      "event_type_id",
-      "eventTypeId",
-      "person_id",
-      "personId",
-      "start_date",
-      "startDate",
-      "end_date",
-      "endDate",
-      "start_time",
-      "startTime",
-      "end_time",
-      "endTime",
-      "fecha_inicio",
-      "fecha_fin",
-      "hora_inicio",
-      "hora_fin",
-      "quantity",
-      "quantity_unit",
-      "quantityUnit",
-    ];
-    for (const key of disallowedKeys) {
-      if (b[key] !== undefined) {
-        res.status(400).json({
-          error: "Solo se puede editar el estado de la novedad",
-        });
-        return;
-      }
-    }
-
-    if (b.status === undefined) {
-      res.status(400).json({ error: "El campo status es obligatorio" });
-      return;
-    }
-
-    const newStatus =
-      typeof b.status === "string" ? b.status.trim().toUpperCase() : "";
-    if (!EVENT_STATUSES.has(newStatus)) {
-      res.status(400).json({ error: "status inválido" });
-      return;
-    }
+    const b = (req.body ?? {}) as Record<string, unknown>;
 
     const existing = await pool.query(
-      `SELECT e.id, e.status
+      `SELECT e.id, e.status, e.event_type_id, e.person_id, e.observation,
+              ${EVENT_SCHEDULE_SQL}
        FROM workforce_events.event e
        JOIN ${personT} ap ON ap.id = e.person_id
        LEFT JOIN ${schoolT} sch ON sch.id = ap.school_id
@@ -777,23 +741,154 @@ router.patch("/workforce-events/events/:id", async (req, res) => {
       res.status(404).json({ error: "Not found" });
       return;
     }
+    const cur = existing.rows[0] as Record<string, unknown>;
+    const previousStatus = String(cur.status);
 
-    const previousStatus = String(existing.rows[0].status);
+    const sets: string[] = [];
+    const setValues: unknown[] = [];
+    const addSet = (col: string, value: unknown) => {
+      setValues.push(value);
+      sets.push(`${col} = $${setValues.length}`);
+    };
 
-    if (previousStatus !== newStatus) {
+    // Estado
+    let newStatus = previousStatus;
+    if (b.status !== undefined) {
+      newStatus =
+        typeof b.status === "string" ? b.status.trim().toUpperCase() : "";
+      if (!EVENT_STATUSES.has(newStatus)) {
+        res.status(400).json({ error: "status inválido" });
+        return;
+      }
+      if (newStatus !== previousStatus) addSet("status", newStatus);
+    }
+
+    // Tipo de novedad
+    const rawType = pickBodyField(b, "event_type_id", "eventTypeId");
+    if (rawType !== undefined) {
+      const eventTypeId = numOrNull(rawType);
+      if (eventTypeId == null) {
+        res.status(400).json({ error: "Tipo de novedad inválido" });
+        return;
+      }
+      if (eventTypeId !== Number(cur.event_type_id)) {
+        const typeCheck = await pool.query(
+          `SELECT id FROM workforce_events.event_type
+           WHERE id = $1 AND is_active = true`,
+          [eventTypeId]
+        );
+        if (typeCheck.rows.length === 0) {
+          res.status(400).json({ error: "Tipo de novedad inválido" });
+          return;
+        }
+        addSet("event_type_id", eventTypeId);
+      }
+    }
+
+    // Persona
+    const rawPerson = pickBodyField(b, "person_id", "personId");
+    if (rawPerson !== undefined) {
+      const personId = numOrNull(rawPerson);
+      if (personId == null) {
+        res.status(400).json({ error: "person_id inválido" });
+        return;
+      }
+      if (personId !== Number(cur.person_id)) {
+        const inScope = await fetchPersonInScope(personId, scope, mode);
+        if (inScope == null) {
+          res
+            .status(404)
+            .json({ error: "Persona no encontrada o fuera de alcance" });
+          return;
+        }
+        addSet("person_id", personId);
+      }
+    }
+
+    // Observación
+    let observation: string | null =
+      cur.observation == null || String(cur.observation).trim() === ""
+        ? null
+        : String(cur.observation);
+    if (b.observation !== undefined) {
+      if (b.observation !== null && typeof b.observation !== "string") {
+        res.status(400).json({ error: "observation inválida" });
+        return;
+      }
+      observation =
+        typeof b.observation === "string" && b.observation.trim() !== ""
+          ? b.observation.trim()
+          : null;
+      addSet("observation", observation);
+    }
+
+    // Fechas / horas (se combinan con los valores actuales)
+    let schedule: {
+      start_date: string | null;
+      end_date: string | null;
+      start_time: string | null;
+      end_time: string | null;
+    } = {
+      start_date: formatDateOut(cur.start_date),
+      end_date: formatDateOut(cur.end_date),
+      start_time: formatTimeOut(cur.start_time),
+      end_time: formatTimeOut(cur.end_time),
+    };
+    if (hasScheduleFieldsInBody(b)) {
+      const merged: Record<string, unknown> = { ...schedule };
+      const fieldAliases: Array<[keyof typeof schedule, string[]]> = [
+        ["start_date", ["start_date", "startDate", "fecha_inicio"]],
+        ["end_date", ["end_date", "endDate", "fecha_fin"]],
+        ["start_time", ["start_time", "startTime", "hora_inicio"]],
+        ["end_time", ["end_time", "endTime", "hora_fin"]],
+      ];
+      for (const [field, aliases] of fieldAliases) {
+        const v = pickBodyField(b, ...aliases);
+        if (v !== undefined) merged[field] = v;
+      }
+      const normalized = normalizeSchedulePayload(merged);
+      if ("error" in normalized) {
+        res.status(400).json({ error: normalized.error });
+        return;
+      }
+      schedule = normalized;
+      addSet("start_date", schedule.start_date);
+      addSet("end_date", schedule.end_date);
+      addSet("start_time", schedule.start_time);
+      addSet("end_time", schedule.end_time);
+    }
+
+    const hasSchedule =
+      schedule.start_date != null ||
+      schedule.end_date != null ||
+      schedule.start_time != null ||
+      schedule.end_time != null;
+    if (!observation && !hasSchedule) {
+      res.status(400).json({
+        error:
+          "Indique la observación de la novedad o al menos una fecha u hora de inicio/fin",
+      });
+      return;
+    }
+
+    if (sets.length > 0) {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
         await client.query(
-          `UPDATE workforce_events.event SET status = $1 WHERE id = $2::uuid`,
-          [newStatus, eventId]
+          `UPDATE workforce_events.event
+           SET ${sets.join(", ")}
+           WHERE id = $${setValues.length + 1}::uuid`,
+          [...setValues, eventId]
         );
-        await client.query(
-          `INSERT INTO workforce_events.event_status_log (
-             event_id, previous_status, new_status, changed_by_person_id
-           ) VALUES ($1::uuid, $2, $3, $4)`,
-          [eventId, previousStatus, newStatus, changedBy]
-        );
+        if (newStatus !== previousStatus) {
+          await client.query(
+            `INSERT INTO workforce_events.event_status_log (
+               event_id, previous_status, new_status, changed_by_person_id
+             ) VALUES ($1::uuid, $2, $3, $4)`,
+            [eventId, previousStatus, newStatus, changedBy]
+          );
+        }
         await client.query("COMMIT");
       } catch (txErr) {
         await client.query("ROLLBACK");
