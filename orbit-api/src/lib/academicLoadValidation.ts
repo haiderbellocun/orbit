@@ -1,5 +1,8 @@
 import {
   DEFAULT_CLASS_PREPARATION_HOURS,
+  SPECIALIZATION_ENCOUNTER_MINUTES,
+  countsInWeeklyLoad,
+  defaultPreparationHours,
   weeklyContractHoursFromLabels,
 } from "./substantiveHours";
 
@@ -10,7 +13,10 @@ export type ImportValidationCode =
   | "schedule_conflict"
   | "hours_overload"
   | "missing_contract_hours"
-  | "missing_subject_hours";
+  | "missing_subject_hours"
+  // Especializaciones (solo si el ACA trae día / hora)
+  | "monday_schedule"
+  | "encounter_duration";
 
 export interface ImportValidationIssue {
   code: ImportValidationCode;
@@ -48,6 +54,12 @@ export interface NormalizedAssignmentForValidation {
   startMinutes: number | null;
   endMinutes: number | null;
   block: string | null;
+  /** Asignación de Especializaciones (periodo 'AAE…' o programa 'especializ'). */
+  isSpecialization?: boolean;
+  /** Créditos nominales de la asignatura. */
+  credits?: number | null;
+  /** Día del encuentro tal como viene del ACA (LUNES, Martes…); null si no viene. */
+  dayOfWeek?: string | null;
 }
 
 export interface PersonHoursContext {
@@ -57,6 +69,11 @@ export interface PersonHoursContext {
   workSchedule?: string | null;
   contractName?: string | null;
   preparationHours: number;
+  /**
+   * false = no hay class_preparation registrada: la preparación se calcula con
+   * la regla por defecto (2 h; en Especializaciones 2 h × ACA).
+   */
+  preparationRegistered?: boolean;
   substantiveAssigned: number;
 }
 
@@ -225,6 +242,8 @@ export function findHoursBalanceIssues(
 ): ImportValidationIssue[] {
   const byPerson = new Map<number, NormalizedAssignmentForValidation[]>();
   for (const r of rows) {
+    // Especializaciones: solo los bloques que se dictan hoy cuentan en la carga semanal.
+    if (!countsInWeeklyLoad(r)) continue;
     const list = byPerson.get(r.personId) ?? [];
     list.push(r);
     byPerson.set(r.personId, list);
@@ -288,7 +307,12 @@ export function findHoursBalanceIssues(
     }
 
     const preparationHours =
-      ctx?.preparationHours ?? DEFAULT_CLASS_PREPARATION_HOURS;
+      ctx?.preparationRegistered === false
+        ? defaultPreparationHours({
+            specializationAcaCount: personRows.filter((r) => r.isSpecialization).length,
+            hasUndergradAca: personRows.some((r) => !r.isSpecialization),
+          })
+        : ctx?.preparationHours ?? DEFAULT_CLASS_PREPARATION_HOURS;
     const substantiveAssigned = ctx?.substantiveAssigned ?? 0;
     const used = catedraHours + preparationHours + substantiveAssigned;
     const remaining = contractHours - used;
@@ -310,6 +334,64 @@ export function findHoursBalanceIssues(
           remaining,
           assignments: personRows.length,
         },
+      });
+    }
+  }
+  return issues;
+}
+
+/** true si el día corresponde a lunes (LUNES, Lunes, LUN, Monday…). */
+export function isMonday(day: unknown): boolean {
+  const v = String(day ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .trim()
+    .toLowerCase();
+  return v.startsWith("lun") || v.startsWith("mon");
+}
+
+/**
+ * Especializaciones — oferta de valor:
+ *  - sin encuentros sincrónicos los lunes (martes a viernes);
+ *  - duración del encuentro: 2 créditos = 90 min, 3 créditos = 135 min.
+ * Solo evalúa filas que traen día / hora; sin datos no hay alerta.
+ */
+export function findSpecializationScheduleIssues(
+  rows: NormalizedAssignmentForValidation[]
+): ImportValidationIssue[] {
+  const issues: ImportValidationIssue[] = [];
+  for (const r of rows) {
+    if (!r.isSpecialization) continue;
+    const base = {
+      severity: "warning" as const,
+      personId: r.personId,
+      document: r.document,
+      personName: r.personName ?? null,
+      periodCode: r.periodCode,
+      subjectCode: r.subjectCode,
+      groupCode: r.groupCode,
+    };
+    if (r.dayOfWeek && isMonday(r.dayOfWeek)) {
+      issues.push({
+        ...base,
+        code: "monday_schedule",
+        message: `Encuentro programado en lunes (${r.subjectCode}/${r.groupCode}); Especializaciones programa de martes a viernes`,
+        detail: { day: r.dayOfWeek, index: r.index },
+      });
+    }
+    const expected = r.credits != null ? SPECIALIZATION_ENCOUNTER_MINUTES[Number(r.credits)] : undefined;
+    if (
+      expected != null &&
+      r.startMinutes != null &&
+      r.endMinutes != null &&
+      r.endMinutes > r.startMinutes &&
+      r.endMinutes - r.startMinutes !== expected
+    ) {
+      issues.push({
+        ...base,
+        code: "encounter_duration",
+        message: `Encuentro de ${r.endMinutes - r.startMinutes} min; para ${r.credits} créditos corresponde ${expected} min`,
+        detail: { credits: r.credits, minutes: r.endMinutes - r.startMinutes, expected, index: r.index },
       });
     }
   }
@@ -341,5 +423,6 @@ export function runImportValidations(
     ...findOverCapacityIssues(rows),
     ...findScheduleConflictIssues(rows),
     ...findHoursBalanceIssues(rows, contexts),
+    ...findSpecializationScheduleIssues(rows),
   ];
 }

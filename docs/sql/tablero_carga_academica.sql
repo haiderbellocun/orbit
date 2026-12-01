@@ -4,13 +4,17 @@
 --  Mismas reglas que Orbit:
 --   * Periodo vigente: periodos cuyo último grupo terminó hace <= 15 días.
 --   * Horas de carga académica (cátedra) por asignación:
+--       - Especialización (periodo 26E… o programa "especializ"): créditos
+--         reales = créditos × CEIL(estudiantes / 50) (1 crédito real = 1 h).
+--         En el balance semanal solo cuentan sus grupos vigentes hoy (bloques).
 --       - Presencial: créditos de la asignatura (1 crédito = 1 h); si la
 --         materia no trae créditos, subject.hours_quantity como respaldo.
 --       - Virtual (cg.modality V): estudiantes ÷ 50 × 2 (50 est. = 2 h).
 --   * Tope de estudiantes virtuales: 520 (tiempo completo) / 250 (medio).
 --   * Horas contrato: 21 (medio tiempo) / 42 (tiempo completo) según
 --     contract_type; NULL si no se puede inferir.
---   * Preparación de clase: última class_preparation del docente, 2 h por defecto.
+--   * Preparación de clase: última class_preparation del docente; sin registro,
+--     2 h por defecto (Especializaciones: 2 h × ACA, +2 h si también tiene pregrado).
 --   * Docentes de investigación (área investigativa / Harvey o escuela
 --     INVESTIGACION CUN) están ocultos en Orbit:
 --       - @detalle_carga y @balance_docente traen la columna es_investigacion
@@ -62,7 +66,9 @@ SELECT
   cg.end_date                             AS fecha_fin,
   COALESCE(al.enrolled_quantity, cg.enrolled_quantity, 0) AS estudiantes,
   cg.capacity                             AS cupo,
-  (CASE WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
+  (CASE WHEN (COALESCE(al.period_code, '') ~* '^[0-9]{2}E' OR COALESCE(al.program_name, '') ILIKE '%especializ%')
+        THEN COALESCE(subj.credits_quantity, 0) * CEIL(GREATEST(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0), 0)::numeric / 50)
+      WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
         THEN ROUND(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0)::numeric / 50 * 2, 2)
         ELSE COALESCE(NULLIF(subj.credits_quantity, 0), NULLIF(subj.hours_quantity, 0),
                       NULLIF(al.substantive_hours_quantity, 0), 0)
@@ -102,16 +108,24 @@ carga AS (
          COUNT(DISTINCT al.subject_code)            AS asignaturas,
          COUNT(DISTINCT al.program_name)            AS programas,
          SUM(COALESCE(al.enrolled_quantity, 0))     AS estudiantes,
-         SUM((CASE WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
+         SUM((CASE WHEN (COALESCE(al.period_code, '') ~* '^[0-9]{2}E' OR COALESCE(al.program_name, '') ILIKE '%especializ%')
+        THEN COALESCE(subj.credits_quantity, 0) * CEIL(GREATEST(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0), 0)::numeric / 50)
+      WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
         THEN ROUND(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0)::numeric / 50 * 2, 2)
         ELSE COALESCE(NULLIF(subj.credits_quantity, 0), NULLIF(subj.hours_quantity, 0),
                       NULLIF(al.substantive_hours_quantity, 0), 0)
-   END)) AS horas_catedra
+   END)) AS horas_catedra,
+         COUNT(*) FILTER (WHERE (COALESCE(al.period_code, '') ~* '^[0-9]{2}E' OR COALESCE(al.program_name, '') ILIKE '%especializ%')) AS aca_especializacion,
+         COUNT(*) FILTER (WHERE NOT (COALESCE(al.period_code, '') ~* '^[0-9]{2}E' OR COALESCE(al.program_name, '') ILIKE '%especializ%')) AS aca_pregrado
   FROM academic_workload.academic_load al
   JOIN periodos_vigentes pv ON pv.period_code = al.period_code
   LEFT JOIN academic_workload.subject subj ON subj.subject_code = al.subject_code
   LEFT JOIN academic_workload.class_group cg
     ON cg.subject_code = al.subject_code AND cg.group_code = al.group_code
+  -- Especializaciones dicta por bloques: solo cuentan los grupos que se dictan hoy.
+  WHERE NOT (COALESCE(al.period_code, '') ~* '^[0-9]{2}E' OR COALESCE(al.program_name, '') ILIKE '%especializ%')
+     OR cg.start_date IS NULL OR cg.end_date IS NULL
+     OR CURRENT_DATE BETWEEN cg.start_date AND cg.end_date
   GROUP BY al.person_id
 ),
 docentes AS (
@@ -141,7 +155,11 @@ base AS (
     COALESCE(c.programas, 0)               AS programas,
     COALESCE(c.estudiantes, 0)             AS estudiantes,
     COALESCE(c.horas_catedra, 0)           AS horas_catedra,
-    COALESCE(cp.class_preparation_hours, 2) AS horas_preparacion,
+    COALESCE(c.aca_especializacion, 0)     AS aca_especializacion,
+    COALESCE(cp.class_preparation_hours,
+      CASE WHEN COALESCE(c.aca_especializacion, 0) > 0
+           THEN c.aca_especializacion * 2 + CASE WHEN COALESCE(c.aca_pregrado, 0) > 0 THEN 2 ELSE 0 END
+           ELSE 2 END)                     AS horas_preparacion,
     COALESCE(sub.horas, 0)                 AS horas_sustantivas,
     (
       UPPER(TRANSLATE(TRIM(COALESCE(sch.name, '')), 'ÁÉÍÓÚÜÑ', 'AEIOUUN')) = 'INVESTIGACION CUN'
@@ -197,7 +215,9 @@ WITH periodos_vigentes AS (
 ),
 d AS (
   SELECT al.*, cg.modality,
-         (CASE WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
+         (CASE WHEN (COALESCE(al.period_code, '') ~* '^[0-9]{2}E' OR COALESCE(al.program_name, '') ILIKE '%especializ%')
+        THEN COALESCE(subj.credits_quantity, 0) * CEIL(GREATEST(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0), 0)::numeric / 50)
+      WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
         THEN ROUND(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0)::numeric / 50 * 2, 2)
         ELSE COALESCE(NULLIF(subj.credits_quantity, 0), NULLIF(subj.hours_quantity, 0),
                       NULLIF(al.substantive_hours_quantity, 0), 0)
@@ -249,7 +269,9 @@ SELECT
   COUNT(*)                                          AS asignaciones,
   COUNT(DISTINCT al.program_name)                   AS programas,
   SUM(COALESCE(al.enrolled_quantity, 0))            AS estudiantes,
-  SUM((CASE WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
+  SUM((CASE WHEN (COALESCE(al.period_code, '') ~* '^[0-9]{2}E' OR COALESCE(al.program_name, '') ILIKE '%especializ%')
+        THEN COALESCE(subj.credits_quantity, 0) * CEIL(GREATEST(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0), 0)::numeric / 50)
+      WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
         THEN ROUND(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0)::numeric / 50 * 2, 2)
         ELSE COALESCE(NULLIF(subj.credits_quantity, 0), NULLIF(subj.hours_quantity, 0),
                       NULLIF(al.substantive_hours_quantity, 0), 0)
@@ -288,7 +310,9 @@ SELECT
   COUNT(*)                                          AS asignaciones,
   COUNT(DISTINCT al.subject_code)                   AS asignaturas,
   SUM(COALESCE(al.enrolled_quantity, 0))            AS estudiantes,
-  SUM((CASE WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
+  SUM((CASE WHEN (COALESCE(al.period_code, '') ~* '^[0-9]{2}E' OR COALESCE(al.program_name, '') ILIKE '%especializ%')
+        THEN COALESCE(subj.credits_quantity, 0) * CEIL(GREATEST(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0), 0)::numeric / 50)
+      WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
         THEN ROUND(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0)::numeric / 50 * 2, 2)
         ELSE COALESCE(NULLIF(subj.credits_quantity, 0), NULLIF(subj.hours_quantity, 0),
                       NULLIF(al.substantive_hours_quantity, 0), 0)
@@ -327,7 +351,9 @@ SELECT
   COUNT(DISTINCT al.person_id)                      AS docentes,
   COUNT(*)                                          AS asignaciones,
   SUM(COALESCE(al.enrolled_quantity, 0))            AS estudiantes,
-  SUM((CASE WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
+  SUM((CASE WHEN (COALESCE(al.period_code, '') ~* '^[0-9]{2}E' OR COALESCE(al.program_name, '') ILIKE '%especializ%')
+        THEN COALESCE(subj.credits_quantity, 0) * CEIL(GREATEST(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0), 0)::numeric / 50)
+      WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
         THEN ROUND(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0)::numeric / 50 * 2, 2)
         ELSE COALESCE(NULLIF(subj.credits_quantity, 0), NULLIF(subj.hours_quantity, 0),
                       NULLIF(al.substantive_hours_quantity, 0), 0)
@@ -363,7 +389,9 @@ WITH periodos_vigentes AS (
 ),
 por_docente AS (
   SELECT al.person_id,
-         SUM((CASE WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
+         SUM((CASE WHEN (COALESCE(al.period_code, '') ~* '^[0-9]{2}E' OR COALESCE(al.program_name, '') ILIKE '%especializ%')
+        THEN COALESCE(subj.credits_quantity, 0) * CEIL(GREATEST(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0), 0)::numeric / 50)
+      WHEN UPPER(TRIM(COALESCE(cg.modality, ''))) = 'V' OR LOWER(TRIM(COALESCE(cg.modality, ''))) LIKE 'vir%'
         THEN ROUND(COALESCE(NULLIF(al.enrolled_quantity, 0), cg.enrolled_quantity, 0)::numeric / 50 * 2, 2)
         ELSE COALESCE(NULLIF(subj.credits_quantity, 0), NULLIF(subj.hours_quantity, 0),
                       NULLIF(al.substantive_hours_quantity, 0), 0)

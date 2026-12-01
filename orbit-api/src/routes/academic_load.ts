@@ -13,10 +13,14 @@ import {
   type TeacherAlertInfo,
 } from "../lib/teacherAlerts";
 import {
-  DEFAULT_CLASS_PREPARATION_HOURS,
   PLACEHOLDER_SUBSTANTIVE_CATEGORY,
+  defaultPreparationHours,
   sqlAssignmentLoadHours,
   sqlAssignmentLoadJoins,
+  sqlAssignmentStudents,
+  sqlCountsInWeeklyLoad,
+  sqlIsSpecialization,
+  sqlSpecializationFactor,
   weeklyContractHoursFromLabels,
 } from "../lib/substantiveHours";
 
@@ -32,10 +36,15 @@ function qStr(raw: unknown): string {
   return typeof raw === "string" ? raw.trim() : "";
 }
 
-/** SQL expression: pregrado | especializacion | otro (from program name). */
+/**
+ * SQL expression: pregrado | especializacion | otro.
+ * Especialización = mismo criterio único que el cálculo de horas
+ * (periodo 'AAE…' o programa con 'especializ'); se conserva el nombre del
+ * programa del catálogo como respaldo.
+ */
 const SQL_STUDY_LEVEL = `
   CASE
-    WHEN COALESCE(al.program_name, pr.name, '') ILIKE '%especializ%'
+    WHEN ${sqlIsSpecialization("al")} OR COALESCE(pr.name, '') ILIKE '%especializ%'
       THEN 'especializacion'
     WHEN NULLIF(TRIM(COALESCE(al.program_name, pr.name, '')), '') IS NOT NULL
       THEN 'pregrado'
@@ -431,6 +440,10 @@ router.get("/academic-load", async (req: Request, res: Response) => {
         al.group_code,
         al.aca_group_id,
         (${SQL_STUDY_LEVEL}) AS study_level,
+        ${sqlIsSpecialization("al")} AS is_specialization,
+        ${sqlAssignmentStudents("al", "cg")} AS enrolled,
+        (CASE WHEN ${sqlIsSpecialization("al")} THEN ${sqlSpecializationFactor("al", "cg")} END)::int AS enrollment_factor,
+        ${sqlAssignmentLoadHours("al", "s", "cg")} AS load_hours,
         p.id AS person_id,
         ${hasResponsibleSql} AS has_responsible`;
 
@@ -604,6 +617,8 @@ router.get("/academic-load/export", async (req: Request, res: Response) => {
          s.hours_quantity AS subject_hours,
          al.substantive_hours_quantity AS load_hours,
          ${sqlAssignmentLoadHours("al", "s", "cg")} AS academic_load_hours,
+         ${sqlIsSpecialization("al")} AS is_specialization,
+         (CASE WHEN ${sqlIsSpecialization("al")} THEN ${sqlSpecializationFactor("al", "cg")} END)::int AS enrollment_factor,
          al.group_code,
          al.aca_group_id,
          al.enrolled_quantity,
@@ -711,10 +726,12 @@ router.get("/academic-load/export", async (req: Request, res: Response) => {
       ),
       pool.query(
         `SELECT al.person_id,
-           COALESCE(SUM(${sqlAssignmentLoadHours()}), 0) AS catedra_hours
+           COALESCE(SUM(${sqlAssignmentLoadHours()}), 0) AS catedra_hours,
+           COUNT(*) FILTER (WHERE ${sqlIsSpecialization()}) AS spec_aca,
+           COUNT(*) FILTER (WHERE NOT ${sqlIsSpecialization()}) AS undergrad_aca
          FROM academic_workload.academic_load al
          ${sqlAssignmentLoadJoins()}
-         WHERE al.person_id = ANY($1::bigint[]) AND ${sqlPeriodIsCurrent("al")}${period ? " AND al.period_code = $2" : ""}
+         WHERE al.person_id = ANY($1::bigint[]) AND ${sqlPeriodIsCurrent("al")} AND ${sqlCountsInWeeklyLoad()}${period ? " AND al.period_code = $2" : ""}
          GROUP BY al.person_id`,
         period ? [allPersonIds, period] : [allPersonIds]
       ),
@@ -724,7 +741,7 @@ router.get("/academic-load/export", async (req: Request, res: Response) => {
            COUNT(*)::int AS assignments
          FROM academic_workload.academic_load al
          ${sqlAssignmentLoadJoins()}
-         WHERE al.person_id = ANY($1::bigint[]) AND ${sqlPeriodIsCurrent("al")}
+         WHERE al.person_id = ANY($1::bigint[]) AND ${sqlPeriodIsCurrent("al")} AND ${sqlCountsInWeeklyLoad()}
          GROUP BY al.person_id, al.period_code`,
         [allPersonIds]
       ),
@@ -785,6 +802,12 @@ router.get("/academic-load/export", async (req: Request, res: Response) => {
 
     const prepBy = new Map(prepR.rows.map((r) => [Number(r.person_id), Number(r.class_preparation_hours)]));
     const catedraBy = new Map(catedraR.rows.map((r) => [Number(r.person_id), Number(r.catedra_hours) || 0]));
+    const acaCountsBy = new Map(
+      catedraR.rows.map((r) => [
+        Number(r.person_id),
+        { spec: Number(r.spec_aca) || 0, undergrad: Number(r.undergrad_aca) || 0 },
+      ])
+    );
     const substantiveBy = new Map<number, number>();
     for (const r of substantiveR.rows) {
       const id = Number(r.person_id);
@@ -797,7 +820,13 @@ router.get("/academic-load/export", async (req: Request, res: Response) => {
         contractType == null ? null : String(contractType)
       );
       const prepRegistered = prepBy.has(personId);
-      const preparationHours = prepRegistered ? prepBy.get(personId)! : DEFAULT_CLASS_PREPARATION_HOURS;
+      const counts = acaCountsBy.get(personId) ?? { spec: 0, undergrad: 0 };
+      const preparationHours = prepRegistered
+        ? prepBy.get(personId)!
+        : defaultPreparationHours({
+            specializationAcaCount: counts.spec,
+            hasUndergradAca: counts.undergrad > 0,
+          });
       const catedraHours = catedraBy.get(personId) ?? 0;
       const substantiveHours = substantiveBy.get(personId) ?? 0;
       const difference =
@@ -990,7 +1019,11 @@ router.get("/academic-load/teacher/:document", async (req: Request, res: Respons
         'projection'::text AS type,
         al.subject_code,
         al.group_code,
-        al.aca_group_id
+        al.aca_group_id,
+        ${sqlIsSpecialization("al")} AS is_specialization,
+        ${sqlAssignmentStudents("al", "cg")} AS enrolled,
+        (CASE WHEN ${sqlIsSpecialization("al")} THEN ${sqlSpecializationFactor("al", "cg")} END)::int AS enrollment_factor,
+        ${sqlAssignmentLoadHours("al", "s", "cg")} AS load_hours
       FROM academic_workload.academic_load al
       INNER JOIN person p ON p.id = al.person_id AND ${sqlPersonIsActive("p")}
       LEFT JOIN program pr ON pr.id = al.program_id

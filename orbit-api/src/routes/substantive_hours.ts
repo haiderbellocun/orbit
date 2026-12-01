@@ -8,8 +8,17 @@ import {
   parsePositiveIntHours,
   sqlAssignmentLoadHours,
   sqlAssignmentLoadJoins,
+  sqlCountsInWeeklyLoad,
+  sqlDefaultPreparationHours,
+  sqlIsSpecialization,
   weeklyContractHoursFromLabels,
 } from "../lib/substantiveHours";
+
+/** Preparación efectiva: la registrada o la regla por defecto (2 h; 2 h × ACA en Especializaciones). */
+const SQL_EFFECTIVE_PREPARATION = `COALESCE(cp.class_preparation_hours, ${sqlDefaultPreparationHours(
+  "cath.spec_aca",
+  "cath.undergrad_aca"
+)})`;
 import { schoolScopeFromRequest } from "../middleware/orbitAuth";
 import { teamPersonIds, personInTeamScope } from "../lib/liteScope";
 import { sqlPersonIsActive } from "../sql/personActive";
@@ -216,7 +225,7 @@ router.get("/substantive-hours/teachers", async (req: Request, res: Response) =>
     const remainingExpr = `
       (${contractHoursExpr})
       - COALESCE(cath.catedra_hours, 0)
-      - COALESCE(cp.class_preparation_hours, ${DEFAULT_CLASS_PREPARATION_HOURS})
+      - ${SQL_EFFECTIVE_PREPARATION}
       - COALESCE(sub.substantive_hours, 0)
     `;
 
@@ -245,10 +254,12 @@ router.get("/substantive-hours/teachers", async (req: Request, res: Response) =>
         LIMIT 1
       ) cp ON true
       LEFT JOIN LATERAL (
-        SELECT COALESCE(SUM(${sqlAssignmentLoadHours()}), 0) AS catedra_hours
+        SELECT COALESCE(SUM(${sqlAssignmentLoadHours()}), 0) AS catedra_hours,
+          COUNT(*) FILTER (WHERE ${sqlIsSpecialization()}) AS spec_aca,
+          COUNT(*) FILTER (WHERE NOT ${sqlIsSpecialization()}) AS undergrad_aca
         FROM academic_workload.academic_load al
         ${sqlAssignmentLoadJoins()}
-        WHERE al.person_id = p.id AND ${sqlPeriodIsCurrent("al")}${periodSql}
+        WHERE al.person_id = p.id AND ${sqlPeriodIsCurrent("al")} AND ${sqlCountsInWeeklyLoad()}${periodSql}
       ) cath ON true
       LEFT JOIN LATERAL (
         SELECT COALESCE(SUM(a.hours_quantity), 0) AS substantive_hours
@@ -287,8 +298,9 @@ router.get("/substantive-hours/teachers", async (req: Request, res: Response) =>
         s.name AS school,
         ct.name AS contract_type,
         ct.work_schedule,
-        COALESCE(cp.class_preparation_hours, ${DEFAULT_CLASS_PREPARATION_HOURS})
-          AS preparation_hours,
+        ${SQL_EFFECTIVE_PREPARATION} AS preparation_hours,
+        (cp.class_preparation_hours IS NOT NULL) AS preparation_registered,
+        COALESCE(cath.spec_aca, 0)::int AS specialization_aca,
         COALESCE(cath.catedra_hours, 0) AS catedra_hours,
         COALESCE(sub.substantive_hours, 0) AS substantive_hours_assigned,
         COUNT(*) OVER() AS total_count
@@ -308,7 +320,8 @@ router.get("/substantive-hours/teachers", async (req: Request, res: Response) =>
         r.work_schedule as string | null,
         r.contract_type as string | null
       );
-      const preparationHours = Number(r.preparation_hours) || DEFAULT_CLASS_PREPARATION_HOURS;
+      const preparationHours =
+        r.preparation_hours == null ? DEFAULT_CLASS_PREPARATION_HOURS : Number(r.preparation_hours) || 0;
       const catedraHours = Number(r.catedra_hours) || 0;
       const substantiveAssigned = Number(r.substantive_hours_assigned) || 0;
       const remaining =
@@ -331,6 +344,8 @@ router.get("/substantive-hours/teachers", async (req: Request, res: Response) =>
         contractHoursWeekly: contractHours,
         catedraHours,
         preparationHours,
+        preparationRegistered: r.preparation_registered === true,
+        specializationAca: Number(r.specialization_aca) || 0,
         substantiveHoursAssigned: substantiveAssigned,
         substantiveHoursRemaining: remaining,
         alerts: alertsByPerson.get(Number(r.id)) ?? null,
@@ -472,11 +487,28 @@ router.post("/substantive-hours/assignments", async (req: Request, res: Response
     }
     const prefix = mode === "core" ? "core." : "";
     const personCheck = await client.query(
-      `SELECT id FROM ${prefix}person p WHERE p.id = $1 AND ${sqlPersonIsActive("p")}`,
+      `SELECT p.id, ct.name AS contract_type, ct.work_schedule,
+         (SELECT COUNT(*)::int FROM academic_workload.academic_load al
+           WHERE al.person_id = p.id AND ${sqlPeriodIsCurrent("al")} AND ${sqlIsSpecialization("al")}) AS spec_aca
+       FROM ${prefix}person p
+       LEFT JOIN ${prefix}contract_type ct ON ct.id = p.contract_type_id
+       WHERE p.id = $1 AND ${sqlPersonIsActive("p")}`,
       [personId]
     );
     if (personCheck.rows.length === 0) {
       res.status(404).json({ error: "Docente no encontrado" });
+      return;
+    }
+    // Especializaciones: medio tiempo (21 h) no lleva función sustantiva.
+    const checked = personCheck.rows[0];
+    if (
+      Number(checked.spec_aca) > 0 &&
+      weeklyContractHoursFromLabels(checked.work_schedule, checked.contract_type) === 21
+    ) {
+      res.status(400).json({
+        error:
+          "Docente de medio tiempo con carga en Especializaciones: no se asigna función sustantiva.",
+      });
       return;
     }
 
@@ -623,7 +655,7 @@ router.put(
           `SELECT COALESCE(SUM(${sqlAssignmentLoadHours()}), 0) AS catedra_hours
            FROM academic_workload.academic_load al
            ${sqlAssignmentLoadJoins()}
-           WHERE al.person_id = $1 AND ${sqlPeriodIsCurrent("al")}`,
+           WHERE al.person_id = $1 AND ${sqlPeriodIsCurrent("al")} AND ${sqlCountsInWeeklyLoad()}`,
           [personId]
         ),
         pool.query(

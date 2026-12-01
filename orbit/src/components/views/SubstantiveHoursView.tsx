@@ -791,6 +791,14 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
                         <span className="font-medium text-orbit-text-secondary">
                           {row.preparationHours}
                         </span>
+                        {!row.preparationRegistered && (row.specializationAca ?? 0) > 0 && (
+                          <div
+                            className="text-[10px] text-violet-700"
+                            title="Especializaciones: 2 h de preparación/tutoría por cada ACA (más 2 h si también tiene carga de pregrado)"
+                          >
+                            2 h × {row.specializationAca} ACA esp.
+                          </div>
+                        )}
                       </div>
                       <div>
                         <span className="text-orbit-muted">Sustantivas:</span>{' '}
@@ -809,7 +817,19 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
                     <button
                       type="button"
                       onClick={() => openActionForRow(row)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-orbit-primary text-white hover:bg-orbit-primary-hover shadow-sm "
+                      disabled={
+                        actionMode !== 'preparation' &&
+                        row.contractHoursWeekly === 21 &&
+                        (row.specializationAca ?? 0) > 0
+                      }
+                      title={
+                        actionMode !== 'preparation' &&
+                        row.contractHoursWeekly === 21 &&
+                        (row.specializationAca ?? 0) > 0
+                          ? 'Medio tiempo con carga en Especializaciones: no se asigna función sustantiva'
+                          : undefined
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-orbit-primary text-white hover:bg-orbit-primary-hover shadow-sm disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-orbit-primary"
                     >
                       {actionMode === 'preparation' ? (
                         <>

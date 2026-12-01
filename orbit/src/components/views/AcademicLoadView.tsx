@@ -40,10 +40,20 @@ interface AcademicLoadRow {
   type: string;
   studyLevel: "pregrado" | "especializacion" | "otro";
   studyLevelLabel: string;
+  /** Especializaciones: créditos reales = créditos × ceil(inscritos / 50). */
+  isSpecialization: boolean;
+  enrolled: number | null;
+  /** Factor de matrícula (×1, ×2…); solo Especializaciones. */
+  enrollmentFactor: number | null;
+  /** Horas de carga de la asignación (créditos reales en Especializaciones). */
+  loadHours: number | null;
   /** null = no se pudo calcular (sin organigrama). */
   hasResponsible: boolean | null;
   responsibleName: string | null;
 }
+
+const numOrNull = (v: unknown): number | null =>
+  v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 
 /** Áreas operativas de Carga Académica (solo estas dos). */
 const AREA_OPTIONS = [
@@ -123,6 +133,10 @@ function mapRow(r: Record<string, unknown>): AcademicLoadRow {
     type: String(r.type ?? 'projection'),
     studyLevel,
     studyLevelLabel: STUDY_LEVEL_LABELS[studyLevel],
+    isSpecialization: r.is_specialization === true || studyLevel === 'especializacion',
+    enrolled: numOrNull(r.enrolled),
+    enrollmentFactor: numOrNull(r.enrollment_factor),
+    loadHours: numOrNull(r.load_hours),
     hasResponsible:
       r.has_responsible == null ? null : Boolean(r.has_responsible),
     responsibleName:
@@ -147,10 +161,26 @@ type TeacherGroup = {
   subjects: number;
   groups: number;
   credits: number;
+  /** Suma de créditos reales de sus ACA de Especializaciones (null si no tiene). */
+  realCredits: number | null;
   modalities: string[];
   blocks: string[];
   periods: string[];
 };
+
+/** Celda de créditos: en Especializaciones muestra nominal × factor = reales. */
+function CreditsCell({ row }: { row: AcademicLoadRow }) {
+  if (!row.isSpecialization || row.enrollmentFactor == null) return <>{row.credits}</>;
+  const real = row.loadHours ?? (Number(row.credits) || 0) * row.enrollmentFactor;
+  return (
+    <span
+      title={`${row.enrolled ?? 0} inscritos → factor ×${row.enrollmentFactor} (tramos de 50) → ${real} créditos reales`}
+    >
+      {row.credits} × {row.enrollmentFactor} ={' '}
+      <span className="font-semibold text-violet-700">{real}</span>
+    </span>
+  );
+}
 
 const uniq = (values: string[]) =>
   [...new Set(values.filter((v) => v && v !== '—'))].sort((a, b) =>
@@ -180,6 +210,11 @@ function groupByTeacher(rows: AcademicLoadRow[]): TeacherGroup[] {
       subjects: new Set(list.map((r) => r.subjectCode || r.subjectName)).size,
       groups: new Set(list.map((r) => `${r.period}|${r.subjectCode}|${r.groupCode}`)).size,
       credits: list.reduce((acc, r) => acc + (Number(r.credits) || 0), 0),
+      realCredits: list.some((r) => r.isSpecialization)
+        ? list
+            .filter((r) => r.isSpecialization)
+            .reduce((acc, r) => acc + (r.loadHours ?? 0), 0)
+        : null,
       modalities: uniq(list.map((r) => r.modalityLabel)),
       blocks: uniq(list.map((r) => r.block)),
       periods: uniq(list.map((r) => r.period)).reverse(),
@@ -890,6 +925,14 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
                       </td>
                       <td className="py-3.5 px-4 font-mono text-xs font-semibold text-orbit-text">
                         {g.credits}
+                        {g.realCredits != null && (
+                          <div
+                            className="text-[10px] font-semibold text-violet-700"
+                            title="Especializaciones: créditos × ceil(inscritos / 50)"
+                          >
+                            {g.realCredits} reales
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-orbit-text-secondary">
                         {g.modalities.join(' · ') || '—'}
@@ -955,7 +998,7 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
                       {r.groupCode || '—'}
                     </td>
                     <td className="py-3 px-4 text-orbit-text-secondary font-mono text-xs">
-                      {r.credits}
+                      <CreditsCell row={r} />
                     </td>
                     <td className="py-3 px-4 text-orbit-text-secondary">
                       {r.modalityLabel}

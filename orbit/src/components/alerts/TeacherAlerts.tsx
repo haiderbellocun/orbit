@@ -2,6 +2,7 @@ import React from 'react';
 import { XMarkIcon } from '@heroicons/react/24/solid';
 import { cn } from '@/src/lib/utils';
 import {
+  SPECIALIZATION_ALERT_KEYS,
   TEACHER_ALERTS,
   TEACHER_ALERT_KEYS,
   alertChipLabel,
@@ -49,6 +50,8 @@ export function TeacherAlertsPanel({
           const meta = TEACHER_ALERTS[key];
           const value = summary[key];
           const isActive = active === key;
+          // Alertas de Especializaciones: solo se muestran cuando hay casos.
+          if (SPECIALIZATION_ALERT_KEYS.has(key) && !value && !isActive) return null;
           return (
             <button
               key={key}
