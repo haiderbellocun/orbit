@@ -266,9 +266,9 @@ El import (`scripts/import-academic-workload-from-json.mjs`) corre validaciones 
 |---|---|---|
 | `over_capacity` | Matriculados > cupo | `enrolled_quantity > capacity` |
 | `schedule_conflict` | Cruce de horario del mismo docente/periodo | Mismo `block` (si ambos tienen), rangos de fecha solapados y `[start_time, end_time)` solapados |
-| `hours_overload` | Tope contractual | `cátedra + prep + sustantivas > contrato (42/21)` — mismo balance que Horas Sustantivas |
+| `hours_overload` | Tope contractual | `carga académica (créditos / virtual) + prep + sustantivas > contrato (42/21)` — mismo balance que Horas Sustantivas |
 | `missing_contract_hours` | No se infiere jornada | Sin etiqueta medio/completo en contrato |
-| `missing_subject_hours` | Materia sin horas | `subject.hours_quantity` ausente o ≤ 0 |
+| `missing_subject_hours` | Asignación sin horas de carga | Presencial sin créditos (ni horas) o virtual sin estudiantes |
 
 Además el reimport **actualiza** `subject.hours_quantity` / créditos / nombre y persiste `class_group.start_time` / `end_time` (antes solo iba texto a `schedule_type`).
 
@@ -292,9 +292,52 @@ horas_contrato
 | Concepto | Origen | Regla |
 |---|---|---|
 | Contrato | etiquetas de contrato / jornada | Completo = **42**, medio = **21** |
-| Cátedra | `SUM(COALESCE(NULLIF(subject.hours_quantity,0), academic_load.substantive_hours_quantity))` | Depende de horas pobladas en import |
-| Preparación | `class_preparation.class_preparation_hours` | Default **4** si no hay fila |
+| Cátedra (carga académica) | Por asignación, según modalidad del grupo (`class_group.modality`) | **Especialización:** créditos × ceil(inscritos ÷ 50), ver §5.5. **Presencial:** créditos de la asignatura (1 crédito = 1 h); si no trae créditos, `subject.hours_quantity` como respaldo. **Virtual:** estudiantes ÷ 50 × 2 (50 est. = 2 h, 100 est. = 4 h) |
+| Preparación | `class_preparation.class_preparation_hours` | Default **2** si no hay fila (Especializaciones: 2 h × ACA, ver §5.5) |
 | Sustantivas | `substantive_hours.assignment` | Módulo aparte |
+
+Fuente única del cálculo: `src/lib/substantiveHours.ts` (`sqlAssignmentLoadHours`, `assignmentLoadHours`).
+
+**Distribución de referencia (lineamiento institucional):**
+
+| Jornada | Total | Carga académica | Preparación | Función sustantiva |
+|---|---|---|---|---|
+| Tiempo completo | 42 h | 28 h | 2 h | 12 h |
+| Medio tiempo | 21 h | 19 h (el resto) | 2 h | Normalmente 0 (excepción: carga muy baja) |
+
+La distribución carga/sustantiva puede ajustarse respetando el total de la jornada. Un facilitador suele tener 1 función sustantiva (máximo 2). Internacionalización, Proyección Social y Acreditación/Calidad siguen el plan de trabajo de su área y pueden superar la carga académica.
+
+**Tope de estudiantes virtuales:** 520 (tiempo completo) / 250 (medio tiempo). Si se supera, el docente muestra la alerta `virtual_students_over` ("Tope virtual").
+
+### 5.5 Reglas de Especializaciones
+
+Fuente: *Informe técnico — Modelo de parametrización de la carga académica, Escuela de Especializaciones* (nov-2026). Implementado en `src/lib/substantiveHours.ts`.
+
+**Cuándo es especialización (criterio único, `isSpecializationAssignment` / `sqlIsSpecialization`):** el `period_code` empieza por año + `E` (`26ES5`, `26ES6`, `26ET3`…) **o** `program_name` contiene "especializ" (incluye *ELECTIVAS ESPECIALIZACIONES* y *OPCIONES DE GRADO ESPECIALIZACIONES*). La columna `study_level` de la API usa el mismo criterio.
+
+| Concepto | Regla |
+|---|---|
+| Cátedra (créditos reales) | `créditos × CEIL(inscritos / 50)`, sin importar la modalidad. 1–50 → ×1, 51–100 → ×2, 101–150 → ×3… 0 inscritos → 0. **1 crédito real = 1 h semanal.** Inscritos = `Num_inscritos` del ACA (`enrolled_quantity`). |
+| Preparación / tutoría | Sin `class_preparation` registrada: **2 h por cada ACA** de especialización vigente (bolsa total, no 2 + 2). Si además tiene ACA de pregrado, +2 h. Si hay preparación registrada, se respeta. |
+| Jornada | TC = 42 h, MT = 21 h (mismo `weeklyContractHoursFromLabels`). |
+| Función sustantiva | TC: el remanente se usa para función sustantiva. **MT: no se asigna** — `POST /substantive-hours/assignments` responde 400 para MT con ACA de especialización vigente. |
+| Encuentros | Máximo **20 créditos nominales** semanales de encuentros (límite de oferta, no de créditos reales). |
+| Programación | Martes a viernes; duración por créditos: 2 cr = 90 min, 3 cr = 135 min. Se valida en el import solo si el ACA trae día/hora (`monday_schedule`, `encounter_duration`). |
+| Periodos | 26ES5 y 26ES6 corren en paralelo: se suman en el balance como un mismo corte. |
+| Bloques | Cada periodo se dicta en **bloques consecutivos** (~8 semanas: primer bloque, segundo bloque…). En el balance semanal (cátedra, preparación, encuentros) **solo cuentan los grupos que se dictan hoy** (`sqlCountsInWeeklyLoad`: `CURRENT_DATE` entre `class_group.start_date` y `end_date`; sin fechas, cuenta). El listado sigue mostrando todas las ACA del periodo. |
+
+**Alertas por docente** (`computeTeacherAlerts`, solo si tiene ACA de especialización):
+
+| Clave | Etiqueta | Cuándo |
+|---|---|---|
+| `encounter_credits_over` | Tope encuentros | Suma de créditos nominales de especialización > 20 |
+| `enrollment_threshold` | Umbral matrícula | Algún grupo acaba de pasar un tramo (51–52, 101–102…): 1–2 retiros bajan el factor. Los grupos en 100 exactos (cupo típico) no alertan |
+| `interschool_loan` | Préstamo | Su área no es Especializaciones, o también tiene carga de pregrado (el balance consolida ambas) |
+| `mt_substantive` | MT con sustantivas | Medio tiempo con horas sustantivas asignadas |
+
+**Ejemplo:** docente TC con 4 ACA de especialización de 3 créditos con 60, 45, 80 y 30 inscritos → créditos reales 6 + 3 + 6 + 3 = 18 h; preparación 4 × 2 = 8 h; disponible para función sustantiva = 42 − 18 − 8 = 16 h.
+
+**Fuente de datos:** los ACA de especialización llegan por el mismo flujo que pregrado (scraper Python → JSON → `scripts/import-academic-workload-from-json.mjs`). Deben venir en el **mismo payload** que los de pregrado, porque el import reemplaza toda la tabla `academic_load`. El Excel `Data Especializaciones.xlsx` sirve solo de referencia para cuadrar (`scripts/check-specialization-load-vs-excel.mjs`).
 
 ---
 

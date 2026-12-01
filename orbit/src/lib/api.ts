@@ -1432,6 +1432,10 @@ export type SubstantiveHoursTeacher = {
   contractHoursWeekly: number | null;
   catedraHours: number;
   preparationHours: number;
+  /** false = preparación calculada por regla (2 h; Especializaciones 2 h × ACA). */
+  preparationRegistered?: boolean;
+  /** ACA vigentes de Especializaciones. */
+  specializationAca?: number;
   substantiveHoursAssigned: number;
   substantiveHoursRemaining: number | null;
   /** Alertas del docente (mismas de Carga Académica y el Excel). */

@@ -3,7 +3,71 @@
  * Mirror de src/lib/academicLoadValidation.ts + substantiveHours contract labels.
  */
 
-export const DEFAULT_CLASS_PREPARATION_HOURS = 4;
+export const DEFAULT_CLASS_PREPARATION_HOURS = 2;
+
+/* Especializaciones — mirror de src/lib/substantiveHours.ts */
+export const SPECIALIZATION_PREPARATION_HOURS_PER_ACA = 2;
+export const SPECIALIZATION_ENCOUNTER_MINUTES = { 2: 90, 3: 135 };
+
+export function defaultPreparationHours({ specializationAcaCount, hasUndergradAca }) {
+  const n = Math.max(0, Math.trunc(Number(specializationAcaCount) || 0));
+  if (n === 0) return DEFAULT_CLASS_PREPARATION_HOURS;
+  return n * SPECIALIZATION_PREPARATION_HOURS_PER_ACA + (hasUndergradAca ? DEFAULT_CLASS_PREPARATION_HOURS : 0);
+}
+
+export function countsInWeeklyLoad(r, today = new Date().toISOString().slice(0, 10)) {
+  if (!r.isSpecialization || !r.startDate || !r.endDate) return true;
+  return r.startDate <= today && today <= r.endDate;
+}
+
+export function isMonday(day) {
+  const v = String(day ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .trim()
+    .toLowerCase();
+  return v.startsWith("lun") || v.startsWith("mon");
+}
+
+export function findSpecializationScheduleIssues(rows) {
+  const issues = [];
+  for (const r of rows) {
+    if (!r.isSpecialization) continue;
+    const base = {
+      severity: "warning",
+      personId: r.personId,
+      document: r.document,
+      personName: r.personName ?? null,
+      periodCode: r.periodCode,
+      subjectCode: r.subjectCode,
+      groupCode: r.groupCode,
+    };
+    if (r.dayOfWeek && isMonday(r.dayOfWeek)) {
+      issues.push({
+        ...base,
+        code: "monday_schedule",
+        message: `Encuentro programado en lunes (${r.subjectCode}/${r.groupCode}); Especializaciones programa de martes a viernes`,
+        detail: { day: r.dayOfWeek, index: r.index },
+      });
+    }
+    const expected = r.credits != null ? SPECIALIZATION_ENCOUNTER_MINUTES[Number(r.credits)] : undefined;
+    if (
+      expected != null &&
+      r.startMinutes != null &&
+      r.endMinutes != null &&
+      r.endMinutes > r.startMinutes &&
+      r.endMinutes - r.startMinutes !== expected
+    ) {
+      issues.push({
+        ...base,
+        code: "encounter_duration",
+        message: `Encuentro de ${r.endMinutes - r.startMinutes} min; para ${r.credits} créditos corresponde ${expected} min`,
+        detail: { credits: r.credits, minutes: r.endMinutes - r.startMinutes, expected, index: r.index },
+      });
+    }
+  }
+  return issues;
+}
 
 export function weeklyContractHoursFromLabels(workSchedule, contractName) {
   const blob = `${workSchedule ?? ""} ${contractName ?? ""}`
@@ -173,6 +237,8 @@ export function findScheduleConflictIssues(rows) {
 export function findHoursBalanceIssues(rows, contexts) {
   const byPerson = new Map();
   for (const r of rows) {
+    // Especializaciones: solo los bloques que se dictan hoy cuentan en la carga semanal.
+    if (!countsInWeeklyLoad(r)) continue;
     const list = byPerson.get(r.personId) ?? [];
     list.push(r);
     byPerson.set(r.personId, list);
@@ -183,11 +249,17 @@ export function findHoursBalanceIssues(rows, contexts) {
     const ctx = contexts.get(personId);
     const sample = personRows[0];
     const catedraHours = personRows.reduce(
-      (sum, r) => sum + (Number.isFinite(r.subjectHours) ? r.subjectHours : 0),
+      (sum, r) => {
+        const h = r.loadHours ?? r.subjectHours;
+        return sum + (Number.isFinite(h) ? h : 0);
+      },
       0
     );
     const missingHours = personRows.filter(
-      (r) => !Number.isFinite(r.subjectHours) || r.subjectHours <= 0
+      (r) => {
+        const h = r.loadHours ?? r.subjectHours;
+        return !Number.isFinite(h) || h <= 0;
+      }
     );
     if (missingHours.length > 0) {
       issues.push({
@@ -196,7 +268,7 @@ export function findHoursBalanceIssues(rows, contexts) {
         personId,
         document: sample?.document,
         personName: sample?.personName ?? ctx?.fullName ?? null,
-        message: `${missingHours.length} asignación(es) sin hours_quantity de materia (> 0)`,
+        message: `${missingHours.length} asignación(es) sin horas de carga (presencial sin créditos o virtual sin estudiantes)`,
         detail: {
           count: missingHours.length,
           samples: missingHours.slice(0, 5).map((r) => ({
@@ -230,7 +302,12 @@ export function findHoursBalanceIssues(rows, contexts) {
     }
 
     const preparationHours =
-      ctx?.preparationHours ?? DEFAULT_CLASS_PREPARATION_HOURS;
+      ctx?.preparationRegistered === false
+        ? defaultPreparationHours({
+            specializationAcaCount: personRows.filter((r) => r.isSpecialization).length,
+            hasUndergradAca: personRows.some((r) => !r.isSpecialization),
+          })
+        : ctx?.preparationHours ?? DEFAULT_CLASS_PREPARATION_HOURS;
     const substantiveAssigned = ctx?.substantiveAssigned ?? 0;
     const used = catedraHours + preparationHours + substantiveAssigned;
     const remaining = contractHours - used;
@@ -275,5 +352,6 @@ export function runImportValidations(rows, contexts) {
     ...findOverCapacityIssues(rows),
     ...findScheduleConflictIssues(rows),
     ...findHoursBalanceIssues(rows, contexts),
+    ...findSpecializationScheduleIssues(rows),
   ];
 }

@@ -40,16 +40,26 @@ interface AcademicLoadRow {
   type: string;
   studyLevel: "pregrado" | "especializacion" | "otro";
   studyLevelLabel: string;
+  /** Especializaciones: créditos reales = créditos × ceil(inscritos / 50). */
+  isSpecialization: boolean;
+  enrolled: number | null;
+  /** Factor de matrícula (×1, ×2…); solo Especializaciones. */
+  enrollmentFactor: number | null;
+  /** Horas de carga de la asignación (créditos reales en Especializaciones). */
+  loadHours: number | null;
   /** null = no se pudo calcular (sin organigrama). */
   hasResponsible: boolean | null;
   responsibleName: string | null;
 }
 
+const numOrNull = (v: unknown): number | null =>
+  v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+
 /** Áreas operativas de Carga Académica (solo estas dos). */
 const AREA_OPTIONS = [
   {
     value: "operacion_academica",
-    label: "Operación Académica",
+    label: "Pregrado",
     studyLevel: "pregrado" as const,
     catalogAreaId: "1",
   },
@@ -64,7 +74,7 @@ const AREA_OPTIONS = [
 type AcademicAreaValue = (typeof AREA_OPTIONS)[number]["value"] | "";
 
 const STUDY_LEVEL_LABELS: Record<AcademicLoadRow["studyLevel"], string> = {
-  pregrado: "Operación Académica",
+  pregrado: "Pregrado",
   especializacion: "Especializaciones",
   otro: "Sin clasificar",
 };
@@ -123,6 +133,10 @@ function mapRow(r: Record<string, unknown>): AcademicLoadRow {
     type: String(r.type ?? 'projection'),
     studyLevel,
     studyLevelLabel: STUDY_LEVEL_LABELS[studyLevel],
+    isSpecialization: r.is_specialization === true || studyLevel === 'especializacion',
+    enrolled: numOrNull(r.enrolled),
+    enrollmentFactor: numOrNull(r.enrollment_factor),
+    loadHours: numOrNull(r.load_hours),
     hasResponsible:
       r.has_responsible == null ? null : Boolean(r.has_responsible),
     responsibleName:
@@ -147,10 +161,26 @@ type TeacherGroup = {
   subjects: number;
   groups: number;
   credits: number;
+  /** Suma de créditos reales de sus ACA de Especializaciones (null si no tiene). */
+  realCredits: number | null;
   modalities: string[];
   blocks: string[];
   periods: string[];
 };
+
+/** Celda de créditos: en Especializaciones muestra nominal × factor = reales. */
+function CreditsCell({ row }: { row: AcademicLoadRow }) {
+  if (!row.isSpecialization || row.enrollmentFactor == null) return <>{row.credits}</>;
+  const real = row.loadHours ?? (Number(row.credits) || 0) * row.enrollmentFactor;
+  return (
+    <span
+      title={`${row.enrolled ?? 0} inscritos → factor ×${row.enrollmentFactor} (tramos de 50) → ${real} créditos reales`}
+    >
+      {row.credits} × {row.enrollmentFactor} ={' '}
+      <span className="font-semibold text-violet-700">{real}</span>
+    </span>
+  );
+}
 
 const uniq = (values: string[]) =>
   [...new Set(values.filter((v) => v && v !== '—'))].sort((a, b) =>
@@ -180,6 +210,11 @@ function groupByTeacher(rows: AcademicLoadRow[]): TeacherGroup[] {
       subjects: new Set(list.map((r) => r.subjectCode || r.subjectName)).size,
       groups: new Set(list.map((r) => `${r.period}|${r.subjectCode}|${r.groupCode}`)).size,
       credits: list.reduce((acc, r) => acc + (Number(r.credits) || 0), 0),
+      realCredits: list.some((r) => r.isSpecialization)
+        ? list
+            .filter((r) => r.isSpecialization)
+            .reduce((acc, r) => acc + (r.loadHours ?? 0), 0)
+        : null,
       modalities: uniq(list.map((r) => r.modalityLabel)),
       blocks: uniq(list.map((r) => r.block)),
       periods: uniq(list.map((r) => r.period)).reverse(),
@@ -214,7 +249,7 @@ const EMPTY_FILTERS: Filters = {
   search: '',
   period: '',
   modality: '',
-  area: '',
+  area: 'operacion_academica',
   schoolId: '',
   program: '',
   subject: '',
@@ -420,8 +455,9 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
   };
 
   const clearFilters = () => {
-    setFilters(EMPTY_FILTERS);
-    setApplied(EMPTY_FILTERS);
+    // La pestaña de área (Pregrado / Especializaciones) se conserva.
+    setFilters({ ...EMPTY_FILTERS, area: applied.area });
+    setApplied({ ...EMPTY_FILTERS, area: applied.area });
     setAlertFilter(null);
     setCurrentPage(1);
   };
@@ -430,7 +466,6 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
     let n = 0;
     if (applied.period) n++;
     if (applied.modality) n++;
-    if (applied.area) n++;
     if (applied.schoolId) n++;
     if (applied.program) n++;
     if (applied.subject.trim()) n++;
@@ -454,6 +489,35 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
         subtitle="Asignación docente por periodo"
         onOpenVacancyFromNotification={onOpenVacancyFromNotification}
       />
+
+      <div
+        role="tablist"
+        aria-label="Nivel"
+        className="glass-panel p-1.5 relative z-10 inline-flex w-full sm:w-auto gap-1 rounded-2xl"
+      >
+        {AREA_OPTIONS.map((a) => (
+          <button
+            key={a.value}
+            type="button"
+            role="tab"
+            aria-selected={applied.area === a.value}
+            onClick={() => {
+              setFilters((f) => ({ ...f, area: a.value, schoolId: '' }));
+              setApplied((f) => ({ ...f, area: a.value, schoolId: '' }));
+              setCurrentPage(1);
+              setExpanded(new Set());
+            }}
+            className={cn(
+              'flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-sm font-bold transition-colors',
+              applied.area === a.value
+                ? 'bg-orbit-primary text-white shadow-sm '
+                : 'text-orbit-text-secondary hover:bg-orbit-interactive'
+            )}
+          >
+            {a.label}
+          </button>
+        ))}
+      </div>
 
       <div data-tutorial="academic-filters" className="glass-panel p-4 space-y-3 relative z-10">
         <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
@@ -524,30 +588,6 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
                       {periodOptions.map((p) => (
                         <option key={p} value={p}>
                           {p}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="space-y-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-orbit-muted">
-                      Área
-                    </span>
-                    <select
-                      className={selectClass}
-                      value={filters.area}
-                      onChange={(e) =>
-                        setFilters((f) => ({
-                          ...f,
-                          area: e.target.value as AcademicAreaValue,
-                          schoolId: '',
-                        }))
-                      }
-                    >
-                      <option value="">Todas</option>
-                      {AREA_OPTIONS.map((a) => (
-                        <option key={a.value} value={a.value}>
-                          {a.label}
                         </option>
                       ))}
                     </select>
@@ -885,6 +925,14 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
                       </td>
                       <td className="py-3.5 px-4 font-mono text-xs font-semibold text-orbit-text">
                         {g.credits}
+                        {g.realCredits != null && (
+                          <div
+                            className="text-[10px] font-semibold text-violet-700"
+                            title="Especializaciones: créditos × ceil(inscritos / 50)"
+                          >
+                            {g.realCredits} reales
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-orbit-text-secondary">
                         {g.modalities.join(' · ') || '—'}
@@ -950,7 +998,7 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
                       {r.groupCode || '—'}
                     </td>
                     <td className="py-3 px-4 text-orbit-text-secondary font-mono text-xs">
-                      {r.credits}
+                      <CreditsCell row={r} />
                     </td>
                     <td className="py-3 px-4 text-orbit-text-secondary">
                       {r.modalityLabel}

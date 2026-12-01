@@ -6,6 +6,8 @@
  * exceljs se carga solo al exportar.
  */
 
+import { SPECIALIZATION_ENCOUNTER_CREDITS_MAX } from './teacherAlerts';
+
 type Worksheet = import('exceljs').Worksheet;
 type Row = Record<string, unknown>;
 
@@ -36,7 +38,7 @@ const ALERT_FILL = 'FFFDE2E7';
 const WARN_FILL = 'FFFEF3C7';
 
 const STUDY_LEVEL: Record<string, string> = {
-  pregrado: 'Operación Académica',
+  pregrado: 'Pregrado',
   especializacion: 'Especializaciones',
   otro: 'Sin clasificar',
 };
@@ -154,7 +156,7 @@ function balanceValues(r: Row) {
     contract_hours: n(r.contract_hours),
     catedra_hours: n(r.catedra_hours),
     preparation_hours: n(r.preparation_hours),
-    preparation_registered: r.preparation_registered ? 'Sí' : 'No (4 h por defecto)',
+    preparation_registered: r.preparation_registered ? 'Sí' : 'No (regla por defecto)',
     substantive_hours: n(r.substantive_hours),
     available_hours: n(r.available_hours),
     difference: n(r.difference),
@@ -231,8 +233,16 @@ export async function downloadAcademicLoadExcel({
   summary.addRow(['Cómo se calcula el balance']).font = { bold: true };
   for (const line of [
     'Horas contrato: tiempo completo = 42 h/semana, medio tiempo = 21 h (según tipo de contrato y jornada).',
-    'Horas cátedra: horas de la materia; si la materia no las tiene, las horas de la fila de carga.',
-    'Horas preparación: la registrada para el docente; si no hay registro, 4 h por defecto.',
+    'Horas cátedra (carga académica): presencial = créditos de la asignatura (1 crédito = 1 h); virtual = estudiantes ÷ 50 × 2 (50 est. = 2 h).',
+    'Si una asignatura presencial no trae créditos, se usan sus horas importadas como respaldo.',
+    'Tope de estudiantes virtuales: 520 (tiempo completo) / 250 (medio tiempo).',
+    'Horas preparación: la registrada para el docente; si no hay registro, 2 h por defecto.',
+    'ESPECIALIZACIONES (periodos 26ES…/26ET… o programas de especialización):',
+    '· Horas cátedra = créditos reales = créditos × factor de matrícula; factor = ceil(inscritos ÷ 50): 1–50 → ×1, 51–100 → ×2, 101–150 → ×3 (1 crédito real = 1 h).',
+    '· Se dicta por bloques consecutivos (~8 semanas): en el balance semanal solo cuentan los grupos que se dictan hoy; la hoja de carga muestra todas las ACA del periodo.',
+    '· Preparación/tutoría sin registro: 2 h por cada ACA de especialización vigente (+2 h si también tiene carga de pregrado).',
+    '· Medio tiempo (21 h) no lleva horas sustantivas; tiempo completo (42 h) usa el remanente para función sustantiva.',
+    '· Máximo 20 créditos semanales de encuentros (créditos nominales); encuentros de martes a viernes: 2 créditos = 90 min, 3 créditos = 135 min.',
     'Diferencia = contrato − cátedra − preparación − sustantivas. Negativa = sobrecarga.',
     'Horas disponibles = la diferencia, mínimo 0 (como en Balance carga).',
   ]) {
@@ -248,7 +258,7 @@ export async function downloadAcademicLoadExcel({
     ['Docentes sin carga', 'Docentes activos sin asignaciones en la carga filtrada, con su balance.'],
     ['Por programa', 'Totales por programa y nivel.'],
     ['Por escuela', 'Totales por escuela de la ficha del docente.'],
-    ['Alertas', 'Sobrecarga, sin jornada, sin responsable y sin correo CUN.'],
+    ['Alertas', 'Sobrecarga, sin jornada, sin responsable, sin correo CUN y, en Especializaciones: tope de encuentros, umbral de matrícula, préstamo interescuela y MT con sustantivas.'],
   ]) {
     summary.addRow({ k: name, v: desc }).getCell(2).alignment = { wrapText: true };
   }
@@ -269,6 +279,8 @@ export async function downloadAcademicLoadExcel({
     { header: 'Créditos', key: 'credits', width: 9 },
     { header: 'Horas materia', key: 'subject_hours', width: 9 },
     { header: 'Horas en carga', key: 'load_hours', width: 9 },
+    { header: 'Horas carga académica', key: 'academic_load_hours', width: 11 },
+    { header: 'Factor matrícula (Esp.)', key: 'enrollment_factor', width: 10 },
     { header: 'Grupo', key: 'group_code', width: 12 },
     { header: 'ID grupo ACA', key: 'aca_group_id', width: 14 },
     { header: 'Inscritos', key: 'enrolled_quantity', width: 9 },
@@ -301,6 +313,8 @@ export async function downloadAcademicLoadExcel({
       credits: n(r.credits),
       subject_hours: n(r.subject_hours),
       load_hours: n(r.load_hours),
+      academic_load_hours: n(r.academic_load_hours),
+      enrollment_factor: n(r.enrollment_factor),
       group_code: s(r.group_code),
       aca_group_id: s(r.aca_group_id),
       enrolled_quantity: n(r.enrolled_quantity),
@@ -554,6 +568,44 @@ export async function downloadAcademicLoadExcel({
         pushAlert('Sin responsable en Planta', t, hasLoad, 'No está ubicado en el organigrama de Planta Activa.');
       }
       if (!s(t.edu_email)) pushAlert('Sin correo CUN', t, hasLoad, s(t.email) ? `Correo personal: ${s(t.email)}` : 'Sin ningún correo.');
+    }
+  }
+  // Especializaciones: a partir de las filas exportadas del docente.
+  const specByTeacher = new Map<number, Row[]>();
+  const undergradTeachers = new Set<number>();
+  for (const r of rows) {
+    const id = Number(r.person_id);
+    if (r.is_specialization === true) {
+      const list = specByTeacher.get(id) ?? [];
+      list.push(r);
+      specByTeacher.set(id, list);
+    } else {
+      undergradTeachers.add(id);
+    }
+  }
+  const studentsOf = (r: Row) => Number(r.enrolled_quantity) || Number(r.group_enrolled) || 0;
+  const nearThreshold = (n: number) => n > 0 && (n % 50 >= 48 || n % 50 <= 2);
+  for (const [id, specRows] of specByTeacher) {
+    const t = teacherById.get(id);
+    if (!t) continue;
+    const encounterCredits = specRows.reduce((acc, r) => acc + (Number(r.credits) || 0), 0);
+    if (encounterCredits > SPECIALIZATION_ENCOUNTER_CREDITS_MAX) {
+      pushAlert('Tope encuentros (Esp.)', t, true,
+        `${encounterCredits} créditos nominales de encuentros; máximo ${SPECIALIZATION_ENCOUNTER_CREDITS_MAX}.`, WARN_FILL);
+    }
+    const near = specRows.filter((r) => nearThreshold(studentsOf(r)));
+    if (near.length > 0) {
+      pushAlert('Umbral de matrícula (Esp.)', t, true,
+        near.map((r) => `${s(r.subject_code)}/${s(r.group_code)}: ${studentsOf(r)} inscritos`).join(' · '));
+    }
+    const ownArea = s(t.person_area).toUpperCase().includes('ESPECIALIZ');
+    if (!ownArea || undergradTeachers.has(id)) {
+      pushAlert('Préstamo interescuela (Esp.)', t, true,
+        `Área: ${s(t.person_area) || '—'}${undergradTeachers.has(id) ? ' · con carga también en pregrado' : ''}. El balance consolida ambas cargas.`);
+    }
+    if (Number(t.contract_hours) === 21 && (Number(t.substantive_hours) || 0) > 0) {
+      pushAlert('MT con sustantivas (Esp.)', t, true,
+        `Medio tiempo con ${t.substantive_hours} h sustantivas; en Especializaciones MT no lleva función sustantiva.`, WARN_FILL);
     }
   }
   if (alerts.rowCount === 1) alerts.addRow({ alert: 'Sin alertas.' });

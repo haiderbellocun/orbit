@@ -138,6 +138,42 @@ function resolveSubjectHours(assignment) {
   return 0;
 }
 
+/**
+ * Especialización: periodo 'AAE…' (26ES5, 26ET3…) o programa con 'especializ'.
+ * Mismo criterio que isSpecializationAssignment (src/lib/substantiveHours.ts).
+ */
+function isSpecializationAssignment(assignment) {
+  const period = String(assignment?.period_code || assignment?.academic_load?.period_code || "").trim();
+  if (/^\d{2}E/i.test(period)) return true;
+  const program = String(assignment?.academic_load?.program_name ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+  return program.includes("especializ");
+}
+
+/**
+ * Horas de carga académica de la asignación (misma regla que Orbit):
+ *  - Especialización: créditos × ceil(estudiantes / 50) (créditos reales).
+ *  - Virtual: estudiantes ÷ 50 × 2.
+ *  - Presencial: créditos de la asignatura; si no trae, las horas resueltas.
+ */
+function resolveLoadHours(assignment, subjectHours) {
+  if (isSpecializationAssignment(assignment)) {
+    const credits = Number(assignment?.subject?.credits_quantity) || 0;
+    const students = Math.max(0, Number(assignment?.class_group?.enrolled_quantity) || 0);
+    return credits * Math.ceil(students / 50);
+  }
+  const modality = String(assignment?.class_group?.modality ?? "").trim().toLowerCase();
+  if (modality === "v" || modality.startsWith("vir")) {
+    const students = Number(assignment?.class_group?.enrolled_quantity) || 0;
+    return Math.round((students / 50) * 2 * 100) / 100;
+  }
+  const credits = Number(assignment?.subject?.credits_quantity);
+  if (Number.isFinite(credits) && credits > 0) return credits;
+  return subjectHours;
+}
+
 function parseDateDMY(value) {
   if (!value) return null;
   const s = String(value).trim();
@@ -439,6 +475,7 @@ async function preloadPersonHoursContexts(client, personTable, personIds) {
          ct.name AS contract_name,
          ct.work_schedule,
          COALESCE(cp.class_preparation_hours, $2) AS preparation_hours,
+         (cp.class_preparation_hours IS NOT NULL) AS preparation_registered,
          COALESCE(sub.substantive_hours, 0) AS substantive_assigned
        FROM ${personTable} p
        LEFT JOIN ${prefix}contract_type ct ON ct.id = p.contract_type_id
@@ -467,6 +504,7 @@ async function preloadPersonHoursContexts(client, personTable, personIds) {
         contractName:
           row.contract_name != null ? String(row.contract_name) : null,
         preparationHours: Number(row.preparation_hours) || DEFAULT_CLASS_PREPARATION_HOURS,
+        preparationRegistered: row.preparation_registered === true,
         substantiveAssigned: Number(row.substantive_assigned) || 0,
       });
     }
@@ -537,6 +575,7 @@ function buildNormalizedRows(assignments, personMaps) {
       subjectCode,
       groupCode,
       subjectHours,
+      loadHours: resolveLoadHours(a, subjectHours),
       enrolledQuantity:
         a.class_group?.enrolled_quantity == null
           ? null
@@ -550,6 +589,12 @@ function buildNormalizedRows(assignments, personMaps) {
       startMinutes: parseTimeToMinutes(a.class_group?.start_time),
       endMinutes: parseTimeToMinutes(a.class_group?.end_time),
       block: a.class_group?.block ?? null,
+      isSpecialization: isSpecializationAssignment(a),
+      credits:
+        a.subject?.credits_quantity == null || a.subject.credits_quantity === ""
+          ? null
+          : Number(a.subject.credits_quantity),
+      dayOfWeek: a.class_group?.day ?? a.class_group?.day_of_week ?? null,
       raw: a,
     });
   }
