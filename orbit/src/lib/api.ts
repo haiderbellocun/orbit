@@ -177,6 +177,7 @@ const DEFAULT_INFORMATION_MANAGEMENT_ALLOWLIST = [
   "sara_martinezl@cun.edu.co",
   "johan_dazasar@cun.edu.co",
   "danna_poveda@cun.edu.co",
+  "iron_fuentes@cun.edu.co",
 ];
 
 function isStoredEmailInformationManagementUser(): boolean {
@@ -229,6 +230,7 @@ const DEFAULT_ORBIT_ACCESS_ALLOWLIST = [
   "maria_ballen@cun.edu.co",
   "johan_dazasar@cun.edu.co",
   "danna_poveda@cun.edu.co",
+  "iron_fuentes@cun.edu.co",
 ] as const;
 
 const DEFAULT_VACANCY_ADMIN_ALLOWLIST = [
@@ -239,6 +241,7 @@ const DEFAULT_VACANCY_ADMIN_ALLOWLIST = [
   "cindy_russi@cun.edu.co",
   "johan_dazasar@cun.edu.co",
   "danna_poveda@cun.edu.co",
+  "iron_fuentes@cun.edu.co",
 ] as const;
 
 /** Misma allowlist de reborn que el API. Override: VITE_ORBIT_ACCESS_ALLOWLIST */
