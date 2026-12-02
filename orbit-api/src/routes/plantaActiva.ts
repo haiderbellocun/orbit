@@ -86,6 +86,21 @@ function parseManagerIdInput(
   return { ok: true, value: n };
 }
 
+/**
+ * Enlace a la hoja de vida: vacío → null; debe ser http(s) y razonable.
+ * Devuelve { ok:false } si el valor no es un enlace válido.
+ */
+function parseCvUrl(raw: unknown): { ok: true; value: string | null } | { ok: false } {
+  if (raw == null) return { ok: true, value: null };
+  if (typeof raw !== "string") return { ok: false };
+  const v = raw.trim();
+  if (v === "") return { ok: true, value: null };
+  if (v.length > 2000 || !/^https?:\/\/\S+$/i.test(v)) return { ok: false };
+  return { ok: true, value: v };
+}
+
+const CV_URL_ERROR = "El enlace de la hoja de vida debe ser una URL que empiece por http:// o https://";
+
 const PLANTA_PERSON_SELECT = `
          p.id,
          p.document,
@@ -96,6 +111,7 @@ const PLANTA_PERSON_SELECT = `
          NULLIF(TRIM(p.edu_email), '') AS edu_email,
          p.phone,
          p.address,
+         NULLIF(TRIM(p.cv_url), '') AS cv_url,
          p.area_id,
          COALESCE(a.name, '') AS area,
          p.school_id,
@@ -385,6 +401,7 @@ router.get("/planta-activa", async (req: Request, res: Response) => {
          NULLIF(TRIM(p.emergency_contact_name), '') AS emergency_contact_name,
          NULLIF(TRIM(p.emergency_contact_phone), '') AS emergency_contact_phone,
          NULLIF(TRIM(p.emergency_contact_relationship), '') AS emergency_contact_relationship,
+         NULLIF(TRIM(p.cv_url), '') AS cv_url,
          p.area_id,
          COALESCE(a.name, '') AS area,
          p.school_id,
@@ -655,6 +672,13 @@ router.post("/planta-activa", async (req: Request, res: Response) => {
           : null
         : null;
 
+    const cvUrlParsed = parseCvUrl(b.cv_url);
+    if (!cvUrlParsed.ok) {
+      res.status(400).json({ error: CV_URL_ERROR });
+      return;
+    }
+    const cvUrl = cvUrlParsed.value;
+
     let areaId = parsePositiveInt(b.area_id ?? b.areaId);
     let schoolId = parsePositiveInt(b.school_id ?? b.schoolId);
     let programId = parsePositiveInt(b.program_id ?? b.programId);
@@ -791,12 +815,12 @@ router.post("/planta-activa", async (req: Request, res: Response) => {
          full_name, document, type_document,
          email, edu_email, phone, address,
          area_id, school_id, program_id, role_id,
-         is_active, created_at, updated_at
+         is_active, cv_url, created_at, updated_at
        ) VALUES (
          $1, $2, $3,
          $4, $5, $6, $7,
          $8, $9, $10, $11,
-         $12, NOW(), NOW()
+         $12, $13, NOW(), NOW()
        )
        RETURNING id`,
       [
@@ -812,6 +836,7 @@ router.post("/planta-activa", async (req: Request, res: Response) => {
         programId,
         roleId,
         isActive,
+        cvUrl,
       ]
     );
 
@@ -1185,6 +1210,17 @@ router.patch("/planta-activa/:id", async (req: Request, res: Response) => {
           : null;
       sets.push(`address = $${i}`);
       values.push(address);
+      i++;
+    }
+
+    if ("cv_url" in b) {
+      const cv = parseCvUrl(b.cv_url);
+      if (!cv.ok) {
+        res.status(400).json({ error: CV_URL_ERROR });
+        return;
+      }
+      sets.push(`cv_url = $${i}`);
+      values.push(cv.value);
       i++;
     }
 

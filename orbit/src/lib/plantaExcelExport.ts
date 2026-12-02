@@ -38,6 +38,8 @@ type TreeInfo = {
   chain: string[];
   /** Jefe directo en el árbol (el mismo que muestran la rueda y la lista). */
   parent: PlantaPerson | null;
+  /** Nodos responsables desde la cima hasta el jefe directo. */
+  ancestors: OrganizationNode[];
 };
 
 function todayStamp() {
@@ -57,14 +59,21 @@ function hasEduEmail(p: PlantaPerson) {
 /** Indexa cada persona del árbol con su nodo y su cadena de responsables. */
 function indexForest(forest: OrganizationForest): Map<string, TreeInfo> {
   const index = new Map<string, TreeInfo>();
-  const walk = (node: OrganizationNode, chain: string[], parent: PlantaPerson | null) => {
-    if (!index.has(node.person.id)) index.set(node.person.id, { node, chain, parent });
-    const next = [...chain, node.person.name];
-    for (const child of node.children) walk(child, next, node.person);
+  const walk = (node: OrganizationNode, ancestors: OrganizationNode[]) => {
+    if (!index.has(node.person.id)) {
+      index.set(node.person.id, {
+        node,
+        chain: ancestors.map((a) => a.person.name),
+        parent: ancestors[ancestors.length - 1]?.person ?? null,
+        ancestors,
+      });
+    }
+    const next = [...ancestors, node];
+    for (const child of node.children) walk(child, next);
   };
   for (const area of forest.areas) {
     for (const school of area.schools) {
-      for (const root of school.roots) walk(root, [], null);
+      for (const root of school.roots) walk(root, []);
     }
   }
   return index;
@@ -447,6 +456,10 @@ export async function downloadPlantaExcel({
   }
   styleHeader(loose);
 
+  await saveWorkbook(wb, `planta-${status === 'active' ? 'activa' : 'inactiva'}-${todayStamp()}.xlsx`);
+}
+
+async function saveWorkbook(wb: import('exceljs').Workbook, fileName: string) {
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -454,9 +467,395 @@ export async function downloadPlantaExcel({
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `planta-${status === 'active' ? 'activa' : 'inactiva'}-${todayStamp()}.xlsx`;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Excel solo de docentes, pensado para Operaciones: cada docente con su LITE,
+ * su coordinador, área, escuela, programa, datos de contacto y enlace a la
+ * hoja de vida. LITE y coordinador salen del árbol de Planta (el mismo que ve
+ * la rueda): el primer responsable hacia arriba con nivel Líder y el primero
+ * con nivel Coordinación. Si el docente no está en el árbol, el LITE es el
+ * responsable guardado en su ficha.
+ *
+ * El enlace (cv_url) se cargó solo para docentes activos de la Base
+ * Consolidada (Viviana / Tania) o se escribió a mano en la ficha.
+ */
+export async function downloadDocentesExcel({
+  people,
+  forest,
+  status,
+  filterNote,
+}: Omit<ExportOptions, 'versionLabel'>): Promise<number> {
+  const tree = indexForest(forest);
+  const bandOf = (p: PlantaPerson): RoleBand =>
+    tree.get(p.id)?.node.band ?? getRoleBand({ roleName: p.role_name, roleCode: p.role_code });
+  const docentes = people.filter((p) => bandOf(p) === 'faculty').sort(byName);
+  if (docentes.length === 0) return 0;
+
+  const { default: ExcelJS } = await import('exceljs');
+  const wb = new ExcelJS.Workbook();
+  wb.created = new Date();
+
+  // ── Datos de cada docente ──────────────────────────────────────────────
+  type Boss = { id: string; name: string; document: string; email: string; phone: string; role: string };
+  const boss = (p: PlantaPerson | null | undefined): Boss | null =>
+    p
+      ? {
+          id: p.id,
+          name: p.name,
+          document: p.document ?? '',
+          email: p.edu_email?.trim() || p.email?.trim() || '',
+          phone: p.phone ?? '',
+          role: p.role_name ?? '',
+        }
+      : null;
+  const nearest = (ancestors: OrganizationNode[], band: RoleBand) => {
+    for (let i = ancestors.length - 1; i >= 0; i--) {
+      if (ancestors[i].band === band) return ancestors[i].person;
+    }
+    return null;
+  };
+
+  type Row = {
+    p: PlantaPerson;
+    lite: Boss | null;
+    /** LITE tomado de la ficha (no del árbol). */
+    liteFromRecord: boolean;
+    coord: Boss | null;
+    direct: Boss | null;
+    cvUrl: string;
+    issues: string[];
+  };
+  const rows: Row[] = docentes.map((p) => {
+    const entry = tree.get(p.id);
+    // Docente fuera del árbol: se usa el LITE de su ficha y, si ese LITE sí
+    // está en el árbol, sus responsables (coordinador) desde ahí.
+    const liteEntry = !entry && p.manager_id != null ? tree.get(String(p.manager_id)) : undefined;
+    const ancestors = entry?.ancestors ?? (liteEntry ? [...liteEntry.ancestors, liteEntry.node] : []);
+    let lite = boss(nearest(ancestors, 'leader'));
+    let liteFromRecord = false;
+    if (!lite && !entry && p.manager_name && p.manager_name !== 'Fuera de tu alcance') {
+      lite = {
+        id: `record:${p.manager_id ?? p.manager_name}`,
+        name: p.manager_name,
+        document: p.manager_document ?? '',
+        email: '',
+        phone: '',
+        role: p.manager_role_name ?? '',
+      };
+      liteFromRecord = true;
+    }
+    const coord = boss(nearest(ancestors, 'coordinator'));
+    const cvUrl = p.cv_url?.trim() || '';
+    const issues = [
+      !cvUrl && 'Sin hoja de vida',
+      !lite && 'Sin LITE',
+      !coord && 'Sin coordinador',
+      !p.edu_email?.trim() && 'Sin correo CUN',
+      !p.program?.trim() && 'Sin programa',
+      !p.school?.trim() && 'Sin escuela',
+    ].filter((x): x is string => Boolean(x));
+    return {
+      p,
+      lite,
+      liteFromRecord,
+      coord,
+      direct: boss(entry?.parent ?? null),
+      cvUrl,
+      issues,
+    };
+  });
+
+  const count = (pred: (r: Row) => boolean) => rows.filter(pred).length;
+  const uniq = (values: Array<string | undefined | null>) =>
+    new Set(values.map((v) => v?.trim()).filter(Boolean)).size;
+  const withCv = count((r) => Boolean(r.cvUrl));
+  const linkCell = (url: string) =>
+    url ? { text: 'Ver hoja de vida', hyperlink: url } : 'Sin hoja de vida';
+  const styleLink = (cell: import('exceljs').Cell, url: string) => {
+    cell.font = url
+      ? { color: { argb: 'FF2563EB' }, underline: true }
+      : { color: { argb: 'FF9CA3AF' }, italic: true };
+  };
+
+  // ── Hoja: Resumen ──────────────────────────────────────────────────────
+  const summary = wb.addWorksheet('Resumen');
+  summary.columns = [
+    { key: 'k', width: 38 },
+    { key: 'v', width: 70 },
+  ];
+  summary.addRow([`Docentes — ${status === 'active' ? 'planta activa' : 'planta inactiva'}`]).font = {
+    bold: true,
+    size: 14,
+  };
+  summary.addRow([]);
+  const info: Array<[string, string | number]> = [
+    ['Generado', new Date().toLocaleString('es-CO')],
+    ['Filtros aplicados', filterNote || 'Ninguno'],
+    ['Docentes', rows.length],
+    ['Coordinadores', uniq(rows.map((r) => r.coord?.id))],
+    ['LITEs', uniq(rows.map((r) => r.lite?.id))],
+    ['Áreas', uniq(rows.map((r) => r.p.area))],
+    ['Escuelas', uniq(rows.map((r) => r.p.school))],
+    ['Programas', uniq(rows.map((r) => r.p.program))],
+    ['Con hoja de vida', withCv],
+    ['Sin hoja de vida', rows.length - withCv],
+    ['Sin LITE', count((r) => !r.lite)],
+    ['Sin coordinador', count((r) => !r.coord)],
+    ['Sin correo CUN', count((r) => !r.p.edu_email?.trim())],
+  ];
+  for (const [k, v] of info) {
+    const row = summary.addRow({ k, v });
+    row.getCell(1).font = { bold: true };
+    row.getCell(2).alignment = { horizontal: 'left', wrapText: true };
+  }
+  summary.addRow([]);
+  summary.addRow(['Cómo se calcula']).font = { bold: true };
+  for (const [k, v] of [
+    ['LITE', 'Primer responsable con nivel Líder hacia arriba en el árbol de Planta. Si el docente no está en el árbol, el LITE guardado en su ficha.'],
+    ['Coordinador', 'Primer responsable con nivel Coordinación hacia arriba en el árbol de Planta (normalmente el coordinador de escuela). Si el docente no está en el árbol, el coordinador de su LITE.'],
+    ['Hoja de vida', 'Cargada para docentes activos según la Base Consolidada (Operaciones) o escrita a mano en la ficha de la persona.'],
+  ]) {
+    summary.addRow({ k, v }).getCell(2).alignment = { wrapText: true };
+  }
+  summary.addRow([]);
+  summary.addRow(['Hojas del archivo']).font = { bold: true };
+  for (const [k, v] of [
+    ['Docentes', 'Una fila por docente: datos personales, área, escuela, programa, LITE, coordinador, jefe directo y hoja de vida.'],
+    ['Por coordinador', 'Cada coordinador con sus LITEs, docentes y hojas de vida faltantes.'],
+    ['Por LITE', 'Cada LITE con su coordinador, programas y la lista de sus docentes.'],
+    ['Por programa', 'Totales por área, escuela y programa.'],
+    ['Pendientes', 'Docentes con algún dato por completar (hoja de vida, LITE, coordinador, correo, programa).'],
+  ]) {
+    summary.addRow({ k, v }).getCell(2).alignment = { wrapText: true };
+  }
+
+  // ── Hoja: Docentes ─────────────────────────────────────────────────────
+  const sheet = wb.addWorksheet('Docentes');
+  sheet.columns = [
+    { header: 'Nombre', key: 'name', width: 36 },
+    { header: 'Tipo doc.', key: 'type_document', width: 10 },
+    { header: 'Documento', key: 'document', width: 16 },
+    { header: 'Estado', key: 'status', width: 10 },
+    { header: 'Cargo', key: 'role', width: 30 },
+    { header: 'Área', key: 'area', width: 28 },
+    { header: 'Escuela', key: 'school', width: 28 },
+    { header: 'Programa', key: 'program', width: 34 },
+    { header: 'Correo CUN', key: 'edu_email', width: 34 },
+    { header: 'Correo personal', key: 'email', width: 34 },
+    { header: 'Teléfono', key: 'phone', width: 16 },
+    { header: 'Dirección', key: 'address', width: 32 },
+    { header: 'LITE', key: 'lite', width: 36 },
+    { header: 'Documento LITE', key: 'lite_doc', width: 16 },
+    { header: 'Correo LITE', key: 'lite_email', width: 34 },
+    { header: 'Teléfono LITE', key: 'lite_phone', width: 16 },
+    { header: 'Coordinador', key: 'coord', width: 36 },
+    { header: 'Documento coordinador', key: 'coord_doc', width: 16 },
+    { header: 'Correo coordinador', key: 'coord_email', width: 34 },
+    { header: 'Teléfono coordinador', key: 'coord_phone', width: 16 },
+    { header: 'Jefe directo', key: 'direct', width: 36 },
+    { header: 'Cargo del jefe directo', key: 'direct_role', width: 30 },
+    { header: 'Hoja de vida', key: 'cv', width: 20 },
+    { header: 'Enlace hoja de vida', key: 'cv_url', width: 60 },
+    { header: 'Pendientes', key: 'issues', width: 50 },
+  ];
+  for (const r of rows) {
+    const { p } = r;
+    const row = sheet.addRow({
+      name: p.name,
+      type_document: p.type_document ?? '',
+      document: p.document ?? '',
+      status: p.status === 'active' ? 'Activo' : 'Inactivo',
+      role: p.role_name ?? '',
+      area: p.area ?? '',
+      school: p.school ?? '',
+      program: p.program ?? '',
+      edu_email: p.edu_email ?? '',
+      email: p.email ?? '',
+      phone: p.phone ?? '',
+      address: p.address ?? '',
+      lite: r.lite ? `${r.lite.name}${r.liteFromRecord ? ' (según ficha)' : ''}` : 'Sin LITE',
+      lite_doc: r.lite?.document ?? '',
+      lite_email: r.lite?.email ?? '',
+      lite_phone: r.lite?.phone ?? '',
+      coord: r.coord?.name ?? 'Sin coordinador',
+      coord_doc: r.coord?.document ?? '',
+      coord_email: r.coord?.email ?? '',
+      coord_phone: r.coord?.phone ?? '',
+      direct: r.direct?.name ?? '',
+      direct_role: r.direct?.role ?? '',
+      cv: linkCell(r.cvUrl),
+      cv_url: r.cvUrl,
+      issues: r.issues.join(', '),
+    });
+    styleLink(row.getCell('cv'), r.cvUrl);
+    for (const key of ['lite', 'coord'] as const) {
+      if (!(key === 'lite' ? r.lite : r.coord)) {
+        row.getCell(key).font = { color: { argb: 'FFDC2626' }, italic: true };
+      }
+    }
+  }
+  styleHeader(sheet);
+
+  // ── Hoja: Por coordinador ──────────────────────────────────────────────
+  type Group = { rows: Row[] };
+  const groupBy = (keyOf: (r: Row) => string) => {
+    const m = new Map<string, Group>();
+    for (const r of rows) {
+      const k = keyOf(r);
+      if (!m.has(k)) m.set(k, { rows: [] });
+      m.get(k)!.rows.push(r);
+    }
+    return m;
+  };
+  const joinUniq = (values: Array<string | undefined | null>) =>
+    [...new Set(values.map((v) => v?.trim()).filter((v): v is string => Boolean(v)))]
+      .sort(byText)
+      .join(', ');
+
+  const byCoord = wb.addWorksheet('Por coordinador');
+  byCoord.columns = [
+    { header: 'Coordinador', key: 'name', width: 36 },
+    { header: 'Documento', key: 'document', width: 16 },
+    { header: 'Correo', key: 'email', width: 34 },
+    { header: 'Teléfono', key: 'phone', width: 16 },
+    { header: 'Escuelas', key: 'schools', width: 36 },
+    { header: 'Programas', key: 'programs', width: 50 },
+    { header: 'LITEs', key: 'lites_n', width: 8 },
+    { header: 'Docentes', key: 'docentes', width: 10 },
+    { header: 'Con hoja de vida', key: 'cv', width: 12 },
+    { header: 'Sin hoja de vida', key: 'no_cv', width: 12 },
+    { header: 'Nombres de los LITEs', key: 'lites', width: 80 },
+  ];
+  for (const g of [...groupBy((r) => r.coord?.id ?? '~').values()]
+    .filter((g) => g.rows[0].coord)
+    .sort((a, b) => byText(a.rows[0].coord!.name, b.rows[0].coord!.name))) {
+    const c = g.rows[0].coord!;
+    const cv = g.rows.filter((r) => r.cvUrl).length;
+    byCoord.addRow({
+      name: c.name,
+      document: c.document,
+      email: c.email,
+      phone: c.phone,
+      schools: joinUniq(g.rows.map((r) => r.p.school)),
+      programs: joinUniq(g.rows.map((r) => r.p.program)),
+      lites_n: uniq(g.rows.map((r) => r.lite?.id)),
+      docentes: g.rows.length,
+      cv,
+      no_cv: g.rows.length - cv,
+      lites: joinUniq(g.rows.map((r) => r.lite?.name)),
+    });
+  }
+  styleHeader(byCoord);
+
+  // ── Hoja: Por LITE ─────────────────────────────────────────────────────
+  const byLite = wb.addWorksheet('Por LITE');
+  byLite.columns = [
+    { header: 'LITE', key: 'name', width: 36 },
+    { header: 'Documento', key: 'document', width: 16 },
+    { header: 'Correo', key: 'email', width: 34 },
+    { header: 'Teléfono', key: 'phone', width: 16 },
+    { header: 'Coordinador', key: 'coord', width: 36 },
+    { header: 'Escuela', key: 'schools', width: 30 },
+    { header: 'Programas', key: 'programs', width: 50 },
+    { header: 'Docentes', key: 'docentes', width: 10 },
+    { header: 'Con hoja de vida', key: 'cv', width: 12 },
+    { header: 'Sin hoja de vida', key: 'no_cv', width: 12 },
+    { header: 'Docentes a cargo', key: 'members', width: 100 },
+  ];
+  for (const g of [...groupBy((r) => r.lite?.id ?? '~').values()].sort(
+    (a, b) =>
+      byText(a.rows[0].coord?.name ?? '~', b.rows[0].coord?.name ?? '~') ||
+      byText(a.rows[0].lite?.name ?? '~', b.rows[0].lite?.name ?? '~')
+  )) {
+    const l = g.rows[0].lite;
+    const cv = g.rows.filter((r) => r.cvUrl).length;
+    const row = byLite.addRow({
+      name: l ? `${l.name}${g.rows[0].liteFromRecord ? ' (según ficha)' : ''}` : 'Sin LITE',
+      document: l?.document ?? '',
+      email: l?.email ?? '',
+      phone: l?.phone ?? '',
+      coord: joinUniq(g.rows.map((r) => r.coord?.name)) || 'Sin coordinador',
+      schools: joinUniq(g.rows.map((r) => r.p.school)),
+      programs: joinUniq(g.rows.map((r) => r.p.program)),
+      docentes: g.rows.length,
+      cv,
+      no_cv: g.rows.length - cv,
+      members: g.rows.map((r) => r.p.name).join(', '),
+    });
+    row.getCell('members').alignment = { wrapText: true, vertical: 'top' };
+    if (!l) row.font = { italic: true, color: { argb: 'FFDC2626' } };
+  }
+  styleHeader(byLite);
+
+  // ── Hoja: Por programa ─────────────────────────────────────────────────
+  const byProgram = wb.addWorksheet('Por programa');
+  byProgram.columns = [
+    { header: 'Área', key: 'area', width: 30 },
+    { header: 'Escuela', key: 'school', width: 30 },
+    { header: 'Programa', key: 'program', width: 40 },
+    { header: 'Docentes', key: 'docentes', width: 10 },
+    { header: 'Con hoja de vida', key: 'cv', width: 12 },
+    { header: 'Sin hoja de vida', key: 'no_cv', width: 12 },
+    { header: 'LITEs', key: 'lites', width: 60 },
+    { header: 'Coordinadores', key: 'coords', width: 50 },
+  ];
+  const programKey = (r: Row) =>
+    [r.p.area?.trim() || 'Sin área', r.p.school?.trim() || 'Sin escuela', r.p.program?.trim() || 'Sin programa'].join('|');
+  for (const [key, g] of [...groupBy(programKey).entries()].sort((a, b) => byText(a[0], b[0]))) {
+    const [area, school, program] = key.split('|');
+    const cv = g.rows.filter((r) => r.cvUrl).length;
+    byProgram.addRow({
+      area,
+      school,
+      program,
+      docentes: g.rows.length,
+      cv,
+      no_cv: g.rows.length - cv,
+      lites: joinUniq(g.rows.map((r) => r.lite?.name)),
+      coords: joinUniq(g.rows.map((r) => r.coord?.name)),
+    });
+  }
+  const programTotal = byProgram.addRow({
+    area: 'TOTAL',
+    docentes: rows.length,
+    cv: withCv,
+    no_cv: rows.length - withCv,
+  });
+  programTotal.font = { bold: true };
+  programTotal.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: SECTION_FILL } };
+  styleHeader(byProgram);
+
+  // ── Hoja: Pendientes ───────────────────────────────────────────────────
+  const pending = wb.addWorksheet('Pendientes');
+  pending.columns = [
+    { header: 'Nombre', key: 'name', width: 36 },
+    { header: 'Documento', key: 'document', width: 16 },
+    { header: 'Escuela', key: 'school', width: 28 },
+    { header: 'Programa', key: 'program', width: 34 },
+    { header: 'LITE', key: 'lite', width: 36 },
+    { header: 'Coordinador', key: 'coord', width: 36 },
+    { header: 'Pendientes', key: 'issues', width: 60 },
+  ];
+  for (const r of rows) {
+    if (r.issues.length === 0) continue;
+    pending.addRow({
+      name: r.p.name,
+      document: r.p.document ?? '',
+      school: r.p.school ?? '',
+      program: r.p.program ?? '',
+      lite: r.lite?.name ?? '',
+      coord: r.coord?.name ?? '',
+      issues: r.issues.join(', '),
+    });
+  }
+  styleHeader(pending);
+
+  await saveWorkbook(wb, `docentes-${status === 'active' ? 'activos' : 'inactivos'}-${todayStamp()}.xlsx`);
+  return rows.length;
 }

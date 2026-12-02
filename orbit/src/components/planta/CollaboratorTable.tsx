@@ -1,6 +1,6 @@
 import { displayCase } from '@/src/lib/displayText';
 import React, { useEffect, useState } from 'react';
-import { PencilSquareIcon } from '@heroicons/react/24/solid';
+import { DocumentTextIcon, PencilSquareIcon } from '@heroicons/react/24/solid';
 import { cn } from '@/src/lib/utils';
 import type { OrganizationNode } from '@/src/lib/organizationTree';
 import { schoolAccent } from '@/src/lib/schoolAccent';
@@ -28,6 +28,8 @@ export const CollaboratorTable: React.FC<CollaboratorTableProps> = ({
   if (nodes.length === 0) return null;
   // Si nadie del grupo tiene programa, la columna solo mostraría "—".
   const showProgram = nodes.some((node) => node.person.program?.trim());
+  // Igual con la hoja de vida: hoy solo la tienen docentes (cv_url).
+  const showCv = nodes.some((node) => node.person.cv_url?.trim());
   const visibleNodes = nodes.length > PAGE_SIZE ? nodes.slice(0, shown) : nodes;
   const remaining = nodes.length - visibleNodes.length;
 
@@ -45,6 +47,7 @@ export const CollaboratorTable: React.FC<CollaboratorTableProps> = ({
             )}
             <th className="py-2 pr-3 font-bold">Rol</th>
             <th className="hidden py-2 pr-3 font-bold xl:table-cell">Correo CUN</th>
+            {showCv && <th className="hidden py-2 pr-3 font-bold md:table-cell">Hoja de vida</th>}
             <th className="py-2 text-right font-bold">Acciones</th>
           </tr>
         </thead>
@@ -107,6 +110,24 @@ export const CollaboratorTable: React.FC<CollaboratorTableProps> = ({
                     <span className="font-semibold text-orbit-danger">Sin correo CUN</span>
                   )}
                 </td>
+                {showCv && (
+                  <td className="hidden py-2 pr-3 text-xs md:table-cell">
+                    {person.cv_url?.trim() ? (
+                      <a
+                        href={person.cv_url.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={person.cv_url.trim()}
+                        className="inline-flex items-center gap-1 font-bold text-orbit-primary hover:text-orbit-primary-hover hover:underline"
+                      >
+                        <DocumentTextIcon className="h-3.5 w-3.5" />
+                        Ver hoja de vida
+                      </a>
+                    ) : (
+                      <span className="text-orbit-muted">Sin hoja de vida</span>
+                    )}
+                  </td>
+                )}
                 <td className="py-2 text-right">
                   {canEdit ? (
                     <button

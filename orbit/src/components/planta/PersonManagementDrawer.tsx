@@ -24,6 +24,7 @@ export type PlantaEditForm = {
   edu_email: string;
   phone: string;
   address: string;
+  cv_url: string;
   area_id: string;
   school_id: string;
   program_id: string;
@@ -395,6 +396,32 @@ export const PersonManagementDrawer: React.FC<PersonManagementDrawerProps> = ({
                     value={form.address}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, address: e.target.value }))
+                    }
+                    className={PLANTA_SELECT_CLASS}
+                    disabled={!canEditPerson}
+                  />
+                </label>
+                <label className="space-y-1.5 sm:col-span-2">
+                  <span className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-widest text-orbit-muted">
+                    Enlace hoja de vida
+                    {/^https?:\/\//i.test(form.cv_url.trim()) && (
+                      <a
+                        href={form.cv_url.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="normal-case tracking-normal text-orbit-primary hover:underline"
+                      >
+                        Abrir
+                      </a>
+                    )}
+                  </span>
+                  <input
+                    type="url"
+                    inputMode="url"
+                    placeholder="https://drive.google.com/..."
+                    value={form.cv_url}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, cv_url: e.target.value }))
                     }
                     className={PLANTA_SELECT_CLASS}
                     disabled={!canEditPerson}

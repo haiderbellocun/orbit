@@ -90,6 +90,7 @@ export async function runStartupSchemaPatches(): Promise<void> {
 
   await ensurePersonManagerId();
   await ensureSecondInCommandScopes();
+  await ensurePersonCvUrl();
   await ensurePlantaOrgOverride();
   await ensureCoreUserIdSequence();
   await normalizeOperationalAnalystRoleName();
@@ -132,6 +133,26 @@ async function ensureSecondInCommandScopes(): Promise<void> {
             'ALTER TABLE %I.person ADD COLUMN IF NOT EXISTS second_in_command_scopes text[] NOT NULL DEFAULT ''{}''',
             sch
           );
+        END IF;
+      END LOOP;
+    END
+    $do$;
+  `);
+}
+
+/**
+ * Enlace a la hoja de vida (Drive) del docente. Lo llena
+ * scripts/sync-cv-urls-docentes.mjs solo para docentes activos de la
+ * Base Consolidada; se usa en el Excel "Docentes" de Planta Activa.
+ */
+async function ensurePersonCvUrl(): Promise<void> {
+  await pool.query(`
+    DO $do$
+    DECLARE sch text;
+    BEGIN
+      FOREACH sch IN ARRAY ARRAY['public', 'core'] LOOP
+        IF to_regclass(sch || '.person') IS NOT NULL THEN
+          EXECUTE format('ALTER TABLE %I.person ADD COLUMN IF NOT EXISTS cv_url text', sch);
         END IF;
       END LOOP;
     END

@@ -43,6 +43,8 @@ export interface PlantaPerson {
   emergency_contact_name?: string | null;
   emergency_contact_phone?: string | null;
   emergency_contact_relationship?: string | null;
+  /** Enlace (Drive) a la hoja de vida; solo docentes activos de la Base Consolidada. */
+  cv_url?: string | null;
   /** Si el usuario actual puede editar esta persona (API). */
   can_edit?: boolean;
 }

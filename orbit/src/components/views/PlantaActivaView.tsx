@@ -72,6 +72,7 @@ const EMPTY_EDIT_FORM: PlantaEditForm = {
   edu_email: '',
   phone: '',
   address: '',
+  cv_url: '',
   area_id: '',
   school_id: '',
   program_id: '',
@@ -498,22 +499,30 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
   );
 
   const [exporting, setExporting] = useState(false);
+  const [exportingKind, setExportingKind] = useState<'planta' | 'docentes' | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
-  const handleExportExcel = async () => {
+  const handleExportExcel = async (kind: 'planta' | 'docentes') => {
+    setExportingKind(kind);
     setExporting(true);
     setExportError(null);
     try {
-      const { downloadPlantaExcel } = await import('@/src/lib/plantaExcelExport');
+      const { downloadPlantaExcel, downloadDocentesExcel } = await import('@/src/lib/plantaExcelExport');
       const people = hasActiveQuery ? rows.filter(matchesFilters) : rows;
       const notes = [
         applied.search.trim() && `Búsqueda: "${applied.search.trim()}"`,
         ...activeFilterChips.map((chip) => chip.label),
       ].filter(Boolean);
+      const filterNote = notes.length ? notes.join(' · ') : null;
+      if (kind === 'docentes') {
+        const count = await downloadDocentesExcel({ people, forest, status: listStatus, filterNote });
+        if (count === 0) setExportError('No hay docentes en la vista actual para descargar.');
+        return;
+      }
       await downloadPlantaExcel({
         people,
         forest,
         status: listStatus,
-        filterNote: notes.length ? notes.join(' · ') : null,
+        filterNote,
         versionLabel: orgGraph
           ? `${orgGraph.version.name}${orgGraph.version.period_label ? ` (${orgGraph.version.period_label})` : ''}`
           : null,
@@ -707,6 +716,7 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
       edu_email: person.edu_email,
       phone: person.phone,
       address: person.address ?? '',
+      cv_url: person.cv_url ?? '',
       area_id: person.area_id != null ? String(person.area_id) : '',
       school_id: person.school_id != null ? String(person.school_id) : '',
       program_id: person.program_id != null ? String(person.program_id) : '',
@@ -733,6 +743,7 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
         edu_email: mapped.edu_email,
         phone: mapped.phone,
         address: mapped.address ?? '',
+        cv_url: mapped.cv_url ?? '',
         area_id: mapped.area_id != null ? String(mapped.area_id) : '',
         school_id: mapped.school_id != null ? String(mapped.school_id) : '',
         program_id: mapped.program_id != null ? String(mapped.program_id) : '',
@@ -833,6 +844,10 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
       setFormError('El nombre es obligatorio');
       return;
     }
+    if (editForm.cv_url.trim() && !/^https?:\/\/\S+$/i.test(editForm.cv_url.trim())) {
+      setFormError('El enlace de la hoja de vida debe empezar por http:// o https://');
+      return;
+    }
     if (formMode === 'create' && !editForm.document.trim()) {
       setFormError('La identificación es obligatoria');
       return;
@@ -851,6 +866,7 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
           edu_email: editForm.edu_email.trim() || null,
           phone: editForm.phone.trim() || null,
           address: editForm.address.trim() || null,
+          cv_url: editForm.cv_url.trim() || null,
           area_id: editForm.area_id ? Number(editForm.area_id) : null,
           school_id: editForm.school_id ? Number(editForm.school_id) : null,
           program_id: editForm.program_id ? Number(editForm.program_id) : null,
@@ -878,6 +894,7 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
         edu_email: editForm.edu_email.trim() || null,
         phone: editForm.phone.trim() || null,
         address: editForm.address.trim() || null,
+        cv_url: editForm.cv_url.trim() || null,
         area_id: editForm.area_id ? Number(editForm.area_id) : null,
         school_id: editForm.school_id ? Number(editForm.school_id) : null,
         program_id: editForm.program_id ? Number(editForm.program_id) : null,
@@ -1044,20 +1061,37 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => void handleExportExcel()}
-            disabled={exporting || loading || rows.length === 0}
-            className="glass-button-secondary inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold disabled:opacity-40"
-            title={
-              hasActiveQuery
-                ? 'Descarga solo las personas que coinciden con la búsqueda y los filtros'
-                : 'Descarga toda la planta de esta pestaña'
-            }
+          <div
+            role="group"
+            aria-label="Descargar Excel"
+            className="inline-flex flex-wrap items-center gap-2"
           >
-            <ArrowDownTrayIcon className="h-4 w-4" />
-            {exporting ? 'Generando…' : 'Descargar Excel'}
-          </button>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-orbit-muted">
+              Descargar Excel
+            </span>
+            {(
+              [
+                [
+                  'planta',
+                  'Planta general',
+                  'Toda la planta con jerarquía, equipos y resúmenes',
+                ],
+                ['docentes', 'Docentes', 'Solo docentes, con el enlace a su hoja de vida'],
+              ] as const
+            ).map(([kind, label, desc]) => (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => void handleExportExcel(kind)}
+                disabled={exporting || loading || rows.length === 0}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-orbit-border bg-orbit-elevated px-4 py-2 text-sm font-bold text-orbit-text shadow-sm transition-all hover:-translate-y-px hover:border-orbit-primary hover:bg-orbit-primary hover:text-white hover:shadow-md active:translate-y-0 disabled:pointer-events-none disabled:opacity-40"
+                title={`${desc}${hasActiveQuery ? ' (solo lo que coincide con la búsqueda y los filtros)' : ''}`}
+              >
+                <ArrowDownTrayIcon className="h-4 w-4" />
+                {exporting && exportingKind === kind ? 'Generando…' : label}
+              </button>
+            ))}
+          </div>
         {canCreate && (
           <button
             type="button"

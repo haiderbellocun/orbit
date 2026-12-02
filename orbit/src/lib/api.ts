@@ -934,6 +934,8 @@ export type UpdatePlantaPersonPayload = {
   edu_email?: string | null;
   phone?: string | null;
   address?: string | null;
+  /** Enlace a la hoja de vida (Drive u otro); null lo borra. */
+  cv_url?: string | null;
   area_id?: number | null;
   school_id?: number | null;
   program_id?: number | null;
@@ -951,6 +953,8 @@ export type CreatePlantaPersonPayload = {
   edu_email?: string | null;
   phone?: string | null;
   address?: string | null;
+  /** Enlace a la hoja de vida (Drive u otro); null lo borra. */
+  cv_url?: string | null;
   area_id?: number | null;
   school_id?: number | null;
   program_id?: number | null;

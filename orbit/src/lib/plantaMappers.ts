@@ -20,6 +20,7 @@ export function mapPlantaFromApi(row: Record<string, unknown>): PlantaPerson {
     edu_email: String(row.edu_email ?? ''),
     phone: String(row.phone ?? ''),
     address: row.address ? String(row.address) : undefined,
+    cv_url: row.cv_url ? String(row.cv_url) : null,
     area_id: numOrNull(row.area_id),
     area: String(row.area ?? ''),
     school_id: numOrNull(row.school_id),
