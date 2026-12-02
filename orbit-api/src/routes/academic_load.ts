@@ -67,14 +67,12 @@ const SQL_IS_RESEARCH_TEACHER = `(
 )`;
 
 /**
- * Docentes de investigación ocultos por ahora: siempre se excluyen sin
- * importar lo que pida el cliente. Volver a `false` para reactivar la pestaña.
+ * Pestaña Investigación: "only" = solo docentes de investigación. Cualquier
+ * otro valor (o ninguno) los excluye, para que no se mezclen con Pregrado /
+ * Especializaciones.
  */
-const RESEARCH_TEACHERS_HIDDEN = true;
-
-function researchParam(req: Request): string {
-  if (RESEARCH_TEACHERS_HIDDEN) return "exclude";
-  return qStr(req.query.research).toLowerCase();
+function researchParam(req: Request): "only" | "exclude" {
+  return qStr(req.query.research).toLowerCase() === "only" ? "only" : "exclude";
 }
 
 function normalizeModalityQueryParam(value: string): {

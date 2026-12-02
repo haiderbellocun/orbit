@@ -55,7 +55,11 @@ interface AcademicLoadRow {
 const numOrNull = (v: unknown): number | null =>
   v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 
-/** Áreas operativas de Carga Académica (solo estas dos). */
+/**
+ * Pestañas de Carga Académica. Pregrado y Especializaciones filtran por el
+ * nivel del ACA (sin docentes de investigación); Investigación muestra toda la
+ * carga de los docentes del área investigativa, sin importar el nivel.
+ */
 const AREA_OPTIONS = [
   {
     value: "operacion_academica",
@@ -68,6 +72,12 @@ const AREA_OPTIONS = [
     label: "Especializaciones",
     studyLevel: "especializacion" as const,
     catalogAreaId: "9",
+  },
+  {
+    value: "investigacion",
+    label: "Investigación",
+    studyLevel: undefined,
+    catalogAreaId: "10",
   },
 ] as const;
 
@@ -292,11 +302,8 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
   const [alertFilter, setAlertFilter] = useState<TeacherAlertKey | null>(null);
   const [alertsSummary, setAlertsSummary] = useState<AlertsSummary | null>(null);
   const [teacherAlerts, setTeacherAlerts] = useState<Record<string, TeacherAlertInfo>>({});
-  /**
-   * Los docentes de investigación iban en su propia pestaña; por ahora esa
-   * data está oculta y la vista queda fija en docentes.
-   */
-  const tab = 'teachers' as 'teachers' | 'research';
+  /** Pestaña Investigación: solo docentes de investigación (research=only). */
+  const tab: 'teachers' | 'research' = applied.area === 'investigacion' ? 'research' : 'teachers';
   const [unassigned, setUnassigned] = useState<{
     teachers: number;
     rows: number;
@@ -715,9 +722,6 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
                   </label>
         </div>
       </div>
-
-      {/* Pestaña "Docentes investigación" oculta por ahora: solo se muestran
-          docentes (research=exclude). */}
 
       {unassigned && (unassigned.teachers > 0 || applied.onlyUnassigned) && (
         <div

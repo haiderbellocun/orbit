@@ -71,7 +71,7 @@ const PLACEHOLDER_CATEGORY = 'PEDIR LISTA CATEGORIAS HORAS SUSTANTIVAS';
 type ActionMode = 'substantive' | 'preparation';
 
 /** Pestañas por área: Operación Académica se muestra como "Pregrado". */
-type AreaTab = 'pregrado' | 'especializaciones';
+type AreaTab = 'pregrado' | 'especializaciones' | 'investigacion';
 
 const AREA_TABS: { key: AreaTab; label: string; match: (name: string) => boolean }[] = [
   {
@@ -83,6 +83,13 @@ const AREA_TABS: { key: AreaTab; label: string; match: (name: string) => boolean
     key: 'especializaciones',
     label: 'Especializaciones',
     match: (n) => n.includes('especializacion'),
+  },
+  {
+    // Docentes de investigación (área investigativa / Harvey): se filtran con
+    // research=only, no por área, porque el área sale del selector.
+    key: 'investigacion',
+    label: 'Investigación',
+    match: () => false,
   },
 ];
 
@@ -106,6 +113,8 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
   const [totalPages, setTotalPages] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
   const [areas, setAreas] = useState<CatalogArea[]>([]);
+  /** Áreas de investigación (Harvey): no salen en el selector de área. */
+  const [researchAreaIds, setResearchAreaIds] = useState<Set<number>>(() => new Set());
   const [schools, setSchools] = useState<CatalogSchool[]>([]);
   const [periodOptions, setPeriodOptions] = useState<string[]>([]);
 
@@ -150,11 +159,9 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
             .map((area) => area.id)
         );
         setAreas(areasList);
+        setResearchAreaIds(harveyAreaIds);
         setSchools(
-          (Array.isArray(s) ? s : []).filter(
-            (school) =>
-              school.area_id == null || !harveyAreaIds.has(Number(school.area_id))
-          )
+          (Array.isArray(s) ? s : [])
         );
         const raw = summary as { periods?: unknown[] };
         const periods = Array.isArray(raw?.periods)
@@ -193,9 +200,16 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
   }, [areaTab, areaIdByTab]);
 
   const schoolOptions = useMemo(() => {
-    if (!filters.areaId) return schools;
-    return schools.filter((s) => String(s.area_id ?? '') === filters.areaId);
-  }, [schools, filters.areaId]);
+    // Investigación: escuelas del área investigativa; el resto, sin ellas.
+    if (areaTab === 'investigacion') {
+      return schools.filter((s) => s.area_id != null && researchAreaIds.has(Number(s.area_id)));
+    }
+    const visible = schools.filter(
+      (s) => s.area_id == null || !researchAreaIds.has(Number(s.area_id))
+    );
+    if (!filters.areaId) return visible;
+    return visible.filter((s) => String(s.area_id ?? '') === filters.areaId);
+  }, [schools, filters.areaId, areaTab, researchAreaIds]);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -220,6 +234,7 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
             : applied.hasSubstantive === 'true',
         without_edu_email: applied.withoutEduEmail || undefined,
         alert: alertFilter ?? undefined,
+        research: areaTab === 'investigacion' ? 'only' : undefined,
         page: currentPage,
         limit: 50,
       });
@@ -235,7 +250,7 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [applied, currentPage, alertFilter]);
+  }, [applied, currentPage, alertFilter, areaTab]);
 
   useEffect(() => {
     void loadList();

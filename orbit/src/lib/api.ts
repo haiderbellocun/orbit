@@ -1481,6 +1481,8 @@ export async function getSubstantiveHoursTeachers(params?: {
   has_catedra?: boolean;
   has_substantive?: boolean;
   without_edu_email?: boolean;
+  /** "only" = pestaña Investigación; sin valor los excluye. */
+  research?: "only";
   /** Solo docentes con esta alerta. */
   alert?: import("@/src/lib/teacherAlerts").TeacherAlertKey;
   page?: number;
@@ -1491,6 +1493,7 @@ export async function getSubstantiveHoursTeachers(params?: {
   }
 > {
   const url = new URL(`${BASE_URL}/substantive-hours/teachers`);
+  if (params?.research) url.searchParams.set("research", params.research);
   if (params?.alert) url.searchParams.set("alert", params.alert);
   if (params?.search) url.searchParams.set("search", params.search);
   if (params?.area_id != null)

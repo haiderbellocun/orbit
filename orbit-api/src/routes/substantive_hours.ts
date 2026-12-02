@@ -121,6 +121,9 @@ router.get("/substantive-hours/teachers", async (req: Request, res: Response) =>
       withoutEduEmailRaw === "1" ||
       withoutEduEmailRaw === "true" ||
       withoutEduEmailRaw === "yes";
+    /** Pestaña Investigación: solo docentes de investigación. */
+    const researchOnly =
+      String(req.query.research ?? "").trim().toLowerCase() === "only";
 
     const pageNum = Math.max(
       1,
@@ -208,19 +211,16 @@ router.get("/substantive-hours/teachers", async (req: Request, res: Response) =>
       conditions.push(`(p.edu_email IS NULL OR TRIM(p.edu_email) = '')`);
     }
 
-    // Balance carga: excluir docentes de investigación (área investigativa /
-    // Harvey o escuela INVESTIGACION CUN), mismo criterio que Carga académica.
-    conditions.push(`(
-      a.id IS NULL
-      OR (
-        COALESCE(a.name, '') NOT ILIKE '%investigativ%'
-        AND COALESCE(a.name, '') NOT ILIKE '%harvey%'
-        AND UPPER(TRANSLATE(TRIM(a.name), 'ÁÉÍÓÚÜÑ', 'AEIOUUN')) <> 'INVESTIGACION CUN'
-      )
-    )`);
-    conditions.push(
-      `UPPER(TRANSLATE(TRIM(COALESCE(s.name, '')), 'ÁÉÍÓÚÜÑ', 'AEIOUUN')) <> 'INVESTIGACION CUN'`
-    );
+    // Docentes de investigación (área investigativa / Harvey o escuela
+    // INVESTIGACION CUN), mismo criterio que Carga académica: van en su propia
+    // pestaña (research=only) y se excluyen de las demás.
+    const isResearchTeacher = `(
+      COALESCE(a.name, '') ILIKE '%investigativ%'
+      OR COALESCE(a.name, '') ILIKE '%harvey%'
+      OR UPPER(TRANSLATE(TRIM(COALESCE(a.name, '')), 'ÁÉÍÓÚÜÑ', 'AEIOUUN')) = 'INVESTIGACION CUN'
+      OR UPPER(TRANSLATE(TRIM(COALESCE(s.name, '')), 'ÁÉÍÓÚÜÑ', 'AEIOUUN')) = 'INVESTIGACION CUN'
+    )`;
+    conditions.push(researchOnly ? isResearchTeacher : `NOT ${isResearchTeacher}`);
 
     const remainingExpr = `
       (${contractHoursExpr})
