@@ -151,7 +151,7 @@ export const RolesManagementView: React.FC = () => {
 
     {loading ? (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {Array.from({ length: 12 }).map((_, i) => <div key={i} className="h-[132px] animate-pulse rounded-xl border border-orbit-border bg-orbit-bg-secondary" />)}
+        {Array.from({ length: 12 }).map((_, i) => <div key={i} className="h-33 animate-pulse rounded-xl border border-orbit-border bg-orbit-bg-secondary" />)}
       </div>
     ) : visible.length === 0 ? (
       <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-orbit-border py-14 text-center">
