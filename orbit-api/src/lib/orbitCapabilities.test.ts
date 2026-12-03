@@ -224,19 +224,20 @@ test("allowlist env override", () => {
   }
 });
 
-test("vacancy admin allowlist: camilo, yesid, sara, maria, cindy", () => {
+test("vacancy admin allowlist: camilo, sara, maria, cindy, danna (sin yesid)", () => {
   const prev = process.env.ORBIT_VACANCY_ADMIN_ALLOWLIST;
   delete process.env.ORBIT_VACANCY_ADMIN_ALLOWLIST;
   try {
     assert.equal(isEmailVacancyAdmin("camilo_quintero@cun.edu.co"), true);
-    assert.equal(isEmailVacancyAdmin("yesid_rocha@cun.edu.co"), true);
+    assert.equal(isEmailVacancyAdmin("yesid_rocha@cun.edu.co"), false);
+    assert.equal(isEmailVacancyAdmin("danna_poveda@cun.edu.co"), true);
     assert.equal(isEmailVacancyAdmin("sara_murillofo@cun.edu.co"), true);
     assert.equal(isEmailVacancyAdmin("maria_ballen@cun.edu.co"), true);
     assert.equal(isEmailVacancyAdmin("cindy_russi@cun.edu.co"), true);
     assert.equal(isEmailVacancyAdmin("otro@cun.edu.co"), false);
-    assert.equal(isEmailAuthorizedForOrbit("yesid_rocha@cun.edu.co"), true);
+    assert.equal(isEmailAuthorizedForOrbit("yesid_rocha@cun.edu.co"), false);
     assert.equal(
-      canVacancyAdmin([], "yesid_rocha@cun.edu.co"),
+      canVacancyAdmin([], "danna_poveda@cun.edu.co"),
       true
     );
     assert.equal(
@@ -245,7 +246,7 @@ test("vacancy admin allowlist: camilo, yesid, sara, maria, cindy", () => {
     );
     const caps = ensureVacancyAdminCapabilities(
       [ORBIT_CAPABILITY.HOME],
-      "yesid_rocha@cun.edu.co"
+      "danna_poveda@cun.edu.co"
     );
     assert.equal(caps.includes(ORBIT_CAPABILITY.VACANCIES), true);
     assert.equal(caps.includes(ORBIT_CAPABILITY.VACANCIES_ADMIN), true);
