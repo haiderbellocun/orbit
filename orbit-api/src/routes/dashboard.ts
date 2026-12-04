@@ -13,6 +13,7 @@ import {
 import { sqlPersonIsActive } from "../sql/personActive";
 import { schoolScopeFromRequest } from "../middleware/orbitAuth";
 import { teamPersonIds } from "../lib/liteScope";
+import { hiddenAreaIdsFor, sqlExcludeHiddenAreas } from "../lib/retiredAreas";
 
 const router = Router();
 
@@ -128,6 +129,16 @@ async function getActiveTeachersCount(req: Request): Promise<number> {
   if (viewAreaIds != null && viewAreaIds.length > 0) {
     conditions.push(`COALESCE(p.area_id, s.area_id) = ANY($${i}::int[])`);
     values.push(viewAreaIds);
+    i++;
+  }
+
+  // Áreas retiradas: el Command Center siempre muestra la vista actual.
+  const hiddenAreaIds = hiddenAreaIdsFor(u?.email);
+  if (hiddenAreaIds.length > 0) {
+    conditions.push(
+      sqlExcludeHiddenAreas("COALESCE(p.area_id, s.area_id)", i)
+    );
+    values.push(hiddenAreaIds);
     i++;
   }
 

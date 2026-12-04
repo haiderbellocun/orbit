@@ -5,6 +5,7 @@ import {
   resolveCoreSchemaMode,
 } from "../lib/coreSchema";
 import { schoolScopeFromRequest } from "../middleware/orbitAuth";
+import { hiddenAreaIdsFor, wantsRetiredAreas } from "../lib/retiredAreas";
 
 const router = Router();
 
@@ -16,7 +17,7 @@ router.use((_req, res, next) => {
   next();
 });
 
-router.get("/catalog/areas", async (_req, res) => {
+router.get("/catalog/areas", async (req, res) => {
   try {
     const coreMode = await resolveCoreSchemaMode();
     if (coreMode == null) {
@@ -24,11 +25,19 @@ router.get("/catalog/areas", async (_req, res) => {
       return;
     }
     const table = qualifiedCoreTable(coreMode, "area");
+    // Áreas retiradas: ocultas salvo vista histórica (solo devs).
+    const hiddenAreaIds = hiddenAreaIdsFor(req.orbitUser?.email, {
+      includeRetired: wantsRetiredAreas(
+        req.query.include_retired ?? req.query.includeRetired
+      ),
+    });
     const { rows } = await pool.query(
       `SELECT id, name
        FROM ${table}
        WHERE COALESCE(is_active, true) = true
-       ORDER BY name ASC`
+         AND NOT (id = ANY($1::int[]))
+       ORDER BY name ASC`,
+      [hiddenAreaIds]
     );
     res.json(rows);
   } catch (e) {

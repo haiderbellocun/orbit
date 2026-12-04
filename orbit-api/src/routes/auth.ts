@@ -18,6 +18,7 @@ import {
   type OrbitCapability,
 } from "../lib/orbitCapabilities";
 import { getPlantaActivaGrant } from "../lib/plantaActivaAccess";
+import { isOrbitDev } from "../lib/retiredAreas";
 import { isAcademicCoordinatorRoleId, isLitePersonRole } from "../lib/liteScope";
 import { recordAppLoginAsync } from "../lib/loginAppsLog";
 import { orbitAuthMiddleware } from "../middleware/orbitAuth";
@@ -471,6 +472,8 @@ type AuthSuccessBody = {
     roleName: string | null;
     orbitAccess: OrbitAccess;
     capabilities: OrbitCapability[];
+    /** Equipo de desarrollo: puede ver la vista histórica (áreas retiradas). */
+    isOrbitDev?: boolean;
     /** Presente en grants de Planta Activa; admin no lo necesita. */
     plantaActivaAccess?: {
       viewAreaIds: number[] | null;
@@ -566,6 +569,7 @@ async function buildTokenResponse(params: {
       roleName: person.role_name ?? null,
       orbitAccess,
       capabilities,
+      isOrbitDev: isOrbitDev(email),
       ...(plantaActivaAccess ? { plantaActivaAccess } : {}),
     },
   };
@@ -819,6 +823,7 @@ router.get("/auth/session", orbitAuthMiddleware, (req, res) => {
       roleName: user.role,
       orbitAccess: user.orbitAccess,
       capabilities: user.capabilities,
+      isOrbitDev: isOrbitDev(user.email),
       ...(user.plantaEditAreaIds != null
         ? {
             plantaActivaAccess: {

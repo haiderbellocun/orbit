@@ -18,6 +18,12 @@ import {
 } from "../lib/orbitRoles";
 import { toUpperAscii } from "../lib/textNormalize";
 import {
+  hiddenAreaIdsFor,
+  isAreaHiddenFor,
+  sqlExcludeHiddenAreas,
+  wantsRetiredAreas,
+} from "../lib/retiredAreas";
+import {
   deletePlantaOrgOverride,
   listPlantaOrgOverrides,
   loadOrgChartGraph,
@@ -334,6 +340,25 @@ router.get("/planta-activa", async (req: Request, res: Response) => {
       i++;
     }
 
+    // Áreas retiradas: ocultas salvo vista histórica (solo devs).
+    const hiddenAreaIds = hiddenAreaIdsFor(req.orbitUser?.email, {
+      includeRetired: wantsRetiredAreas(
+        req.query.include_retired ?? req.query.includeRetired
+      ),
+    });
+    if (hiddenAreaIds.length > 0) {
+      if (areaId != null && hiddenAreaIds.includes(areaId)) {
+        res.json({
+          data: [],
+          pagination: { total: 0, page: pageNum, limit: limitNum, totalPages: 0 },
+        });
+        return;
+      }
+      conditions.push(sqlExcludeHiddenAreas(effectiveAreaSql(), i));
+      values.push(hiddenAreaIds);
+      i++;
+    }
+
     if (areaId != null) {
       conditions.push(`${effectiveAreaSql()} = $${i}`);
       values.push(areaId);
@@ -534,6 +559,10 @@ router.get("/planta-activa/:id", async (req: Request, res: Response) => {
       res.status(403).json({ error: "No tienes permiso para este recurso" });
       return;
     }
+    if (isAreaHiddenFor(req.orbitUser?.email, effectiveArea)) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
 
     // LITE: solo su ficha y la de su equipo; edita solo al equipo.
     const liteTeam = await teamPersonIds(req);
@@ -723,6 +752,11 @@ router.post("/planta-activa", async (req: Request, res: Response) => {
         });
         return;
       }
+    }
+
+    if (isAreaHiddenFor(req.orbitUser?.email, areaId)) {
+      res.status(403).json({ error: "Esta área fue retirada de ORBIT" });
+      return;
     }
 
     const dup = await pool.query(
@@ -944,6 +978,10 @@ router.patch(
         current.effective_area_id != null
           ? Number(current.effective_area_id)
           : null;
+      if (isAreaHiddenFor(req.orbitUser?.email, currentArea)) {
+        res.status(404).json({ error: "Not found" });
+        return;
+      }
       if (
         !canEditPlantaPerson(plantaGrant, currentArea, {
           roleId: current.role_id,
@@ -1098,6 +1136,10 @@ router.patch("/planta-activa/:id", async (req: Request, res: Response) => {
       current.effective_area_id != null
         ? Number(current.effective_area_id)
         : null;
+    if (isAreaHiddenFor(req.orbitUser?.email, currentArea)) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
     if (
       !canEditPlantaPerson(plantaGrant, currentArea, {
         roleId: current.role_id,
@@ -1248,6 +1290,10 @@ router.patch("/planta-activa/:id", async (req: Request, res: Response) => {
       if (!(key in b)) continue;
       if (sets.some((s) => s.startsWith(`${col} =`))) continue;
       const n = parsePositiveInt(b[key]);
+      if (col === "area_id" && isAreaHiddenFor(req.orbitUser?.email, n)) {
+        res.status(403).json({ error: "Esta área fue retirada de ORBIT" });
+        return;
+      }
       if (col === "area_id" && plantaGrant != null) {
         // No permitir mover a un área fuera del alcance de edición.
         if (!canEditPlantaArea(plantaGrant, n)) {

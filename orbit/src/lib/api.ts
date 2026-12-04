@@ -331,6 +331,34 @@ export function getStoredOrbitAccess(): OrbitAccess | null {
   return null;
 }
 
+/** Espejo de ORBIT_DEV_EMAILS del API (sesiones previas sin `isOrbitDev`). */
+const DEFAULT_ORBIT_DEV_EMAILS = [
+  "camilo_quintero@cun.edu.co",
+  "johan_dazasar@cun.edu.co",
+  "zuany_acuna@cun.edu.co",
+  "jose_camachoc@cun.edu.co",
+] as const;
+
+/** Equipo de desarrollo: ve el selector de vista histórica en Planta Activa. */
+export function isStoredUserOrbitDev(): boolean {
+  if (typeof localStorage !== "undefined") {
+    try {
+      const raw = localStorage.getItem(ORBIT_USER_STORAGE_KEY);
+      if (raw) {
+        const u = JSON.parse(raw) as { isOrbitDev?: unknown };
+        if (typeof u.isOrbitDev === "boolean") return u.isOrbitDev;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  const email = getStoredUserEmail();
+  return (
+    email != null &&
+    (DEFAULT_ORBIT_DEV_EMAILS as readonly string[]).includes(email)
+  );
+}
+
 /** Alcance de Planta Activa (grants). `null` editAreaIds = admin sin lÃ­mite. */
 export function getStoredPlantaActivaAccess(): {
   viewAreaIds: number[] | null;
@@ -478,6 +506,8 @@ export type GoogleAuthResponse = {
     roleName?: string | null;
     orbitAccess?: OrbitAccess;
     capabilities?: string[];
+    /** Equipo de desarrollo: puede ver la vista histórica de Planta Activa. */
+    isOrbitDev?: boolean;
     plantaActivaAccess?: {
       viewAreaIds: number[] | null;
       editAreaIds: number[] | null;
@@ -926,6 +956,8 @@ export type PlantaActivaFilters = {
   page?: number;
   limit?: number;
   include_org?: boolean;
+  /** Vista histórica: incluye áreas retiradas (el API solo lo respeta a devs). */
+  include_retired?: boolean;
 };
 
 export type UpdatePlantaPersonPayload = {
@@ -988,6 +1020,7 @@ export async function getPlantaActiva(
   if (params?.page != null) url.searchParams.set("page", String(params.page));
   if (params?.limit != null) url.searchParams.set("limit", String(params.limit));
   if (params?.include_org) url.searchParams.set("include_org", "1");
+  if (params?.include_retired) url.searchParams.set("include_retired", "1");
   const response = await authFetch(url.toString(), { headers: jsonHeaders });
   const payload = await handleJson<PaginatedResponse<Record<string, unknown>>>(
     response
@@ -1125,8 +1158,12 @@ export async function updateManagedRoleStatus(id: number, isActive: boolean): Pr
   return handleJson(response);
 }
 
-export async function getCatalogAreas(): Promise<CatalogArea[]> {
-  const response = await authFetch(`${BASE_URL}/catalog/areas`, {
+export async function getCatalogAreas(opts?: {
+  includeRetired?: boolean;
+}): Promise<CatalogArea[]> {
+  const url = new URL(`${BASE_URL}/catalog/areas`);
+  if (opts?.includeRetired) url.searchParams.set("include_retired", "1");
+  const response = await authFetch(url.toString(), {
     headers: jsonHeaders,
     cache: "no-store",
   });
