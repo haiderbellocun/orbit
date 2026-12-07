@@ -379,6 +379,7 @@ export function TeacherAlertDetailModal({
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(true);
   const focusRef = useRef<HTMLElement | null>(null);
+  const backdropPressRef = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -421,7 +422,21 @@ export function TeacherAlertDetailModal({
   return createPortal(
     <div
       className="fixed inset-0 z-80 flex items-center justify-center bg-black/40 p-2 backdrop-blur-[2px] sm:p-4"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      // El portal sigue burbujeando eventos React al árbol padre (la fila de la tabla):
+      // se cortan aquí para que nada debajo de la isla reaccione mientras está abierta.
+      onMouseDown={(e) => {
+        e.stopPropagation();
+        backdropPressRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (backdropPressRef.current && e.target === e.currentTarget) onClose();
+        backdropPressRef.current = false;
+      }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseUp={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.stopPropagation()}
       role="presentation"
     >
       <div
