@@ -25,9 +25,15 @@ import {
 import {
   canEditPlantaArea,
   canViewPlantaArea,
+  academicCoordinatorPlantaGrant,
   getPlantaActivaGrant,
 } from "./plantaActivaAccess";
-import { isAcademicCoordinatorRoleId } from "./liteScope";
+import {
+  editTeamPersonIds,
+  isAcademicCoordinatorRoleId,
+  isEditTeamScopedRequest,
+  teamPersonIds,
+} from "./liteScope";
 
 function test(name: string, fn: () => void): void {
   try {
@@ -334,6 +340,16 @@ test("planta activa grants: sara/lorena/maria/cindy/leidy/tania", () => {
     true
   );
 
+  // Coordinadores académicos: mismo alcance que Leidy (toda el área 1).
+  const coord = academicCoordinatorPlantaGrant("Coord@cun.edu.co");
+  assert.equal(coord.email, "coord@cun.edu.co");
+  assert.deepEqual(coord.viewAreaIds, leidy!.viewAreaIds);
+  assert.deepEqual(coord.editAreaIds, leidy!.editAreaIds);
+  assert.deepEqual(
+    resolvePlantaActivaGrantAccess(coord),
+    resolvePlantaActivaGrantAccess(leidy)
+  );
+
   const tania = getPlantaActivaGrant("tania_rocha@cun.edu.co");
   assert.ok(tania);
   assert.deepEqual(tania!.viewAreaIds, [9]);
@@ -406,3 +422,23 @@ test("information management allowlist and capabilities", () => {
 });
 
 console.log("orbitCapabilities tests passed");
+
+(async () => {
+  // Coordinador académico: lectura sin recorte por equipo, edición solo de su equipo.
+  const coordReq = {
+    orbitUser: { orbitAccess: "full", editTeamOnly: true, teamPersonIds: [7, 8] },
+  } as unknown as import("express").Request;
+  assert.equal(await teamPersonIds(coordReq), null);
+  assert.equal(isEditTeamScopedRequest(coordReq), true);
+  assert.deepEqual(editTeamPersonIds(coordReq), [7, 8]);
+
+  const leidyReq = {
+    orbitUser: { orbitAccess: "full", plantaViewAreaIds: [1], plantaEditAreaIds: [1] },
+  } as unknown as import("express").Request;
+  assert.equal(isEditTeamScopedRequest(leidyReq), false);
+  assert.equal(editTeamPersonIds(leidyReq), null);
+  console.log("ok: coordinador académico ve el área y edita solo su equipo");
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

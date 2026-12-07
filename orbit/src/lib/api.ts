@@ -1483,6 +1483,8 @@ export type SubstantiveHoursTeacher = {
   substantiveHoursRemaining: number | null;
   /** Alertas del docente (mismas de Carga Académica y el Excel). */
   alerts?: import("@/src/lib/teacherAlerts").TeacherAlertInfo | null;
+  /** false = el docente no está a cargo del usuario (coordinador académico). */
+  canEdit?: boolean;
 };
 
 export type SubstantiveHoursCategory = {

@@ -11,6 +11,7 @@ import {
   type NewsScope,
 } from "../lib/newsScope";
 import { sqlPersonIsActive, sqlPersonStatusText } from "../sql/personActive";
+import { editTeamPersonIds } from "../lib/liteScope";
 
 const router = Router();
 
@@ -64,6 +65,14 @@ router.get("/personal", async (req: Request, res: Response) => {
     ];
     const values: unknown[] = [...scopePart.values];
     let i = scopePart.nextIdx;
+
+    // Buscador de Novedades: el coordinador académico solo registra a su equipo.
+    const editTeam = editTeamPersonIds(req);
+    if (editTeam != null) {
+      conditions.push(`p.id = ANY($${i}::bigint[])`);
+      values.push(editTeam);
+      i++;
+    }
 
     if (search) {
       conditions.push(

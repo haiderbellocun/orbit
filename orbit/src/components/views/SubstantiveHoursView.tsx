@@ -833,16 +833,19 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
                       type="button"
                       onClick={() => openActionForRow(row)}
                       disabled={
-                        actionMode !== 'preparation' &&
-                        row.contractHoursWeekly === 21 &&
-                        (row.specializationAca ?? 0) > 0
+                        row.canEdit === false ||
+                        (actionMode !== 'preparation' &&
+                          row.contractHoursWeekly === 21 &&
+                          (row.specializationAca ?? 0) > 0)
                       }
                       title={
-                        actionMode !== 'preparation' &&
-                        row.contractHoursWeekly === 21 &&
-                        (row.specializationAca ?? 0) > 0
-                          ? 'Medio tiempo con carga en Especializaciones: no se asigna función sustantiva'
-                          : undefined
+                        row.canEdit === false
+                          ? 'Este docente no está a tu cargo'
+                          : actionMode !== 'preparation' &&
+                              row.contractHoursWeekly === 21 &&
+                              (row.specializationAca ?? 0) > 0
+                            ? 'Medio tiempo con carga en Especializaciones: no se asigna función sustantiva'
+                            : undefined
                       }
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-orbit-primary text-white hover:bg-orbit-primary-hover shadow-sm disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-orbit-primary"
                     >

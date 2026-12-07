@@ -34,6 +34,18 @@ const SARA_LEVEL_EXTRAS = [
 
 const CINDY_LEVEL_EDIT_AREA_IDS = [2, 3, 4, 5, 6, 7, 8];
 
+/**
+ * Nivel Leidy: toda el área académica (área 1) — docentes, LITE y
+ * coordinadores — en Planta Activa, Carga Académica y Balance carga.
+ */
+const LEIDY_LEVEL_AREA_IDS = [1];
+const LEIDY_LEVEL_EXTRAS = [
+  "view:home",
+  "view:academic_load",
+  "view:substantive_hours",
+  "view:news",
+] as const;
+
 const GRANTS: readonly PlantaActivaGrant[] = [
   {
     email: "sara_murillofo@cun.edu.co",
@@ -61,9 +73,9 @@ const GRANTS: readonly PlantaActivaGrant[] = [
   },
   {
     email: "leidy_bernal@cun.edu.co",
-    viewAreaIds: [1],
-    editAreaIds: [1],
-    extraCapabilities: ["view:home", "view:academic_load", "view:substantive_hours", "view:news"],
+    viewAreaIds: LEIDY_LEVEL_AREA_IDS,
+    editAreaIds: LEIDY_LEVEL_AREA_IDS,
+    extraCapabilities: LEIDY_LEVEL_EXTRAS,
   },
   {
     email: "tania_rocha@cun.edu.co",
@@ -72,6 +84,19 @@ const GRANTS: readonly PlantaActivaGrant[] = [
     extraCapabilities: ["view:academic_load", "view:news"],
   },
 ];
+
+/**
+ * Coordinadores académicos (roles en ORBIT_ACADEMIC_COORDINATOR_ROLE_IDS):
+ * mismo alcance que Leidy, no solo su subárbol. Se asigna por rol, no por correo.
+ */
+export function academicCoordinatorPlantaGrant(email: string): PlantaActivaGrant {
+  return {
+    email: normEmail(email),
+    viewAreaIds: [...LEIDY_LEVEL_AREA_IDS],
+    editAreaIds: [...LEIDY_LEVEL_AREA_IDS],
+    extraCapabilities: LEIDY_LEVEL_EXTRAS,
+  };
+}
 
 function normEmail(email: string | null | undefined): string {
   return (email ?? "").trim().toLowerCase();

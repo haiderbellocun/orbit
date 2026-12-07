@@ -8,7 +8,6 @@ import {
   isEmailOnOrbitAllowlist,
   isEmailVacancyAdmin,
   isInformationManagementUser,
-  ACADEMIC_COORDINATOR_CAPABILITIES,
   LITE_CAPABILITIES,
   ORBIT_CAPABILITY,
   resolvePlantaActivaGrantAccess,
@@ -17,7 +16,11 @@ import {
   type OrbitAccess,
   type OrbitCapability,
 } from "../lib/orbitCapabilities";
-import { getPlantaActivaGrant } from "../lib/plantaActivaAccess";
+import {
+  academicCoordinatorPlantaGrant,
+  getPlantaActivaGrant,
+} from "../lib/plantaActivaAccess";
+import { isAcademicCoordinatorRoleId } from "../lib/liteScope";
 export {
   schoolScopeFromRequest,
   vacancyAllowedForSchoolScope,
@@ -42,6 +45,11 @@ export type OrbitJwtUser = {
   plantaViewAreaIds: number[] | null;
   /** `null` = puede editar cualquier área (admin). */
   plantaEditAreaIds: number[] | null;
+  /**
+   * Coordinador académico: ve toda el área (grant nivel Leidy) pero solo
+   * edita su equipo (`teamPersonIds`).
+   */
+  editTeamOnly?: boolean;
   /** LITE / coordinador: personas de su equipo (lo llena orbitTeamScopeMiddleware). */
   teamPersonIds?: number[];
 };
@@ -130,10 +138,20 @@ export function orbitAuthMiddleware(
     }
 
     const email = String(decoded.email ?? "").trim().toLowerCase();
-    // LITE / coordinador: el login verificó el rol; el token firmado es la autorización.
+    // LITE / coordinador académico: el login verificó el rol; el token firmado es la autorización.
     const isLiteToken = decoded.orbitAccess === "lite";
-    const isCoordinatorToken = decoded.orbitAccess === "coordinator";
-    if (!isEmailAuthorizedForOrbit(email) && !isLiteToken && !isCoordinatorToken) {
+    const roleIdRaw = decoded.roleId;
+    const roleId =
+      roleIdRaw != null && roleIdRaw !== ""
+        ? asNum(roleIdRaw, NaN)
+        : null;
+    // Coordinador académico: rol firmado en el token → perfil nivel Leidy.
+    const isAcademicCoordinator = isAcademicCoordinatorRoleId(roleId);
+    if (
+      !isEmailAuthorizedForOrbit(email) &&
+      !isLiteToken &&
+      !isAcademicCoordinator
+    ) {
       res.status(401).json({
         error:
           "ORBIT está en reestructuración. Tu cuenta aún no tiene acceso autorizado.",
@@ -145,12 +163,17 @@ export function orbitAuthMiddleware(
     let capabilities: OrbitCapability[];
     let plantaViewAreaIds: number[] | null = null;
     let plantaEditAreaIds: number[] | null = null;
+    let editTeamOnly = false;
 
     if (isEmailOnOrbitAllowlist(email)) {
       // Allowlist admin = acceso total (ignora capabilities antiguas del JWT).
       capabilities = [...SUPER_ADMIN_CAPABILITIES];
     } else {
-      const grant = getPlantaActivaGrant(email);
+      const emailGrant = getPlantaActivaGrant(email);
+      const grant =
+        emailGrant ??
+        (isAcademicCoordinator ? academicCoordinatorPlantaGrant(email) : null);
+      editTeamOnly = emailGrant == null && isAcademicCoordinator;
       if (grant) {
         capabilities = resolvePlantaActivaGrantAccess(grant).capabilities;
         plantaViewAreaIds = grant.viewAreaIds;
@@ -159,9 +182,6 @@ export function orbitAuthMiddleware(
         capabilities = [...VACANCIES_ADMIN_CAPABILITIES];
       } else if (isInformationManagementUser(email)) {
         capabilities = [];
-      } else if (isCoordinatorToken) {
-        orbitAccess = "coordinator";
-        capabilities = [...ACADEMIC_COORDINATOR_CAPABILITIES];
       } else if (isLiteToken) {
         orbitAccess = "lite";
         capabilities = [...LITE_CAPABILITIES];
@@ -176,12 +196,6 @@ export function orbitAuthMiddleware(
 
     capabilities = ensureVacancyAdminCapabilities(capabilities, email);
     capabilities = ensureInformationManagementCapabilities(capabilities, email);
-
-    const roleIdRaw = decoded.roleId;
-    const roleId =
-      roleIdRaw != null && roleIdRaw !== ""
-        ? asNum(roleIdRaw, NaN)
-        : null;
 
     req.orbitUser = {
       userId: asNum(decoded.userId, 0),
@@ -207,6 +221,7 @@ export function orbitAuthMiddleware(
       programIds: [],
       plantaViewAreaIds,
       plantaEditAreaIds,
+      ...(editTeamOnly ? { editTeamOnly: true } : {}),
     };
     next();
   } catch {

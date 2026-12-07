@@ -20,7 +20,12 @@ const SQL_EFFECTIVE_PREPARATION = `COALESCE(cp.class_preparation_hours, ${sqlDef
   "cath.undergrad_aca"
 )})`;
 import { schoolScopeFromRequest } from "../middleware/orbitAuth";
-import { teamPersonIds, personInTeamScope } from "../lib/liteScope";
+import {
+  editTeamPersonIds,
+  teamPersonIds,
+  personInTeamScope,
+  personInEditScope,
+} from "../lib/liteScope";
 import { sqlPersonIsActive } from "../sql/personActive";
 import {
   computeTeacherAlerts,
@@ -315,6 +320,8 @@ router.get("/substantive-hours/teachers", async (req: Request, res: Response) =>
     const total =
       result.rows.length > 0 ? Number.parseInt(String(result.rows[0].total_count), 10) : 0;
 
+    // Coordinador académico: ve toda el área, edita solo su equipo.
+    const editTeam = editTeamPersonIds(req);
     const data = result.rows.map((r) => {
       const contractHours = weeklyContractHoursFromLabels(
         r.work_schedule as string | null,
@@ -349,6 +356,7 @@ router.get("/substantive-hours/teachers", async (req: Request, res: Response) =>
         substantiveHoursAssigned: substantiveAssigned,
         substantiveHoursRemaining: remaining,
         alerts: alertsByPerson.get(Number(r.id)) ?? null,
+        canEdit: editTeam == null || editTeam.includes(Number(r.id)),
       };
     });
 
@@ -469,7 +477,7 @@ router.post("/substantive-hours/assignments", async (req: Request, res: Response
       res.status(400).json({ error: "personId es obligatorio" });
       return;
     }
-    if (!(await personInTeamScope(req, personId))) {
+    if (!(await personInEditScope(req, personId))) {
       res.status(403).json({ error: "Este docente no está a tu cargo" });
       return;
     }
@@ -601,7 +609,7 @@ router.put(
         res.status(400).json({ error: "personId inválido" });
         return;
       }
-      if (!(await personInTeamScope(req, personId))) {
+      if (!(await personInEditScope(req, personId))) {
         res.status(403).json({ error: "Este docente no está a tu cargo" });
         return;
       }

@@ -42,9 +42,10 @@ import {
   schoolScopeFromRequest,
 } from "../middleware/orbitAuth";
 import {
-  isTeamScopedRequest,
+  editTeamPersonIds,
+  isEditTeamScopedRequest,
   teamPersonIds,
-  personInTeamScope,
+  personInEditScope,
   loadTeamTree,
   teamTreeDepth,
 } from "../lib/liteScope";
@@ -145,7 +146,9 @@ function plantaPersonJoins(prefix: string): string {
 async function loadDirectReports(
   prefix: string,
   managerId: number,
-  plantaGrant: PlantaActivaGrant | null
+  plantaGrant: PlantaActivaGrant | null,
+  /** Equipo editable (coordinador académico); `null` = sin recorte. */
+  editTeam: number[] | null
 ): Promise<Record<string, unknown>[]> {
   const { rows } = await pool.query(
     `SELECT
@@ -173,11 +176,13 @@ async function loadDirectReports(
     return {
       ...rest,
       role_code: roleCode,
-      can_edit: canEditPlantaPerson(plantaGrant, effectiveArea, {
-        roleId: rest.role_id != null ? Number(rest.role_id) : null,
-        roleName: String(rest.role_name ?? ""),
-        roleCode: String(roleCode ?? ""),
-      }),
+      can_edit:
+        (editTeam == null || editTeam.includes(Number(rest.id))) &&
+        canEditPlantaPerson(plantaGrant, effectiveArea, {
+          roleId: rest.role_id != null ? Number(rest.role_id) : null,
+          roleName: String(rest.role_name ?? ""),
+          roleCode: String(roleCode ?? ""),
+        }),
     };
   });
 }
@@ -309,6 +314,7 @@ router.get("/planta-activa", async (req: Request, res: Response) => {
 
     // LITE: él mismo (raíz de su rueda) + su equipo directo.
     const liteTeam = await teamPersonIds(req);
+    const editTeam = editTeamPersonIds(req);
     const litePersonId = liteTeam != null ? orbitPersonIdFromRequest(req) : null;
     if (liteTeam != null) {
       conditions.push(`p.id = ANY($${i}::bigint[])`);
@@ -472,14 +478,14 @@ router.get("/planta-activa", async (req: Request, res: Response) => {
         typeof rest.role_code === "string" ? rest.role_code : null;
       return {
         ...rest,
+        // LITE / coordinadores: solo su equipo es editable.
         can_edit:
-          liteTeam != null
-            ? liteTeam.includes(Number(rest.id))
-            : canEditPlantaPerson(plantaGrant, effectiveArea, {
-                roleId,
-                roleName,
-                roleCode,
-              }),
+          (editTeam == null || editTeam.includes(Number(rest.id))) &&
+          canEditPlantaPerson(plantaGrant, effectiveArea, {
+            roleId,
+            roleName,
+            roleCode,
+          }),
       };
     });
 
@@ -567,6 +573,7 @@ router.get("/planta-activa/:id", async (req: Request, res: Response) => {
     // LITE: solo su ficha y la de su equipo; edita solo al equipo.
     const liteTeam = await teamPersonIds(req);
     const inLiteTeam = liteTeam?.includes(id) ?? false;
+    const editTeam = editTeamPersonIds(req);
     if (
       liteTeam != null &&
       !inLiteTeam &&
@@ -588,20 +595,19 @@ router.get("/planta-activa/:id", async (req: Request, res: Response) => {
 
     const { effective_area_id: _ea, role_code: roleCode, ...rest } = row;
     const [directReports, assignedPrograms] = await Promise.all([
-      loadDirectReports(prefix, id, plantaGrant),
+      loadDirectReports(prefix, id, plantaGrant, editTeam),
       loadAssignedPrograms(prefix, id),
     ]);
     res.json({
       ...rest,
       role_code: roleCode,
       can_edit:
-        liteTeam != null
-          ? inLiteTeam
-          : canEditPlantaPerson(plantaGrant, effectiveArea, {
-              roleId,
-              roleName,
-              roleCode: String(roleCode ?? ""),
-            }),
+        (editTeam == null || editTeam.includes(id)) &&
+        canEditPlantaPerson(plantaGrant, effectiveArea, {
+          roleId,
+          roleName,
+          roleCode: String(roleCode ?? ""),
+        }),
       // El equipo de un LITE ya está en su rueda; no se exponen otros.
       direct_reports: liteTeam != null ? [] : directReports,
       assigned_programs: assignedPrograms,
@@ -637,7 +643,7 @@ router.post("/planta-activa", async (req: Request, res: Response) => {
       return;
     }
     const prefix = mode === "core" ? "core." : "";
-    if (isTeamScopedRequest(req)) {
+    if (isEditTeamScopedRequest(req)) {
       res.status(403).json({ error: "No puedes crear personal desde tu perfil" });
       return;
     }
@@ -920,7 +926,7 @@ router.patch(
         res.status(400).json({ error: "Invalid id" });
         return;
       }
-      if (isTeamScopedRequest(req)) {
+      if (isEditTeamScopedRequest(req)) {
         res.status(403).json({
           error: "No puedes cambiar la jerarquía desde tu perfil",
         });
@@ -1157,8 +1163,8 @@ router.patch("/planta-activa/:id", async (req: Request, res: Response) => {
 
     // LITE: solo su equipo directo, sin moverlo de área, escuela ni rol
     // (lo sacaría de su alcance). El formulario reenvía los valores actuales.
-    if (isTeamScopedRequest(req)) {
-      if (!(await personInTeamScope(req, id))) {
+    if (isEditTeamScopedRequest(req)) {
+      if (!(await personInEditScope(req, id))) {
         res.status(403).json({ error: "Esta persona no está a tu cargo" });
         return;
       }

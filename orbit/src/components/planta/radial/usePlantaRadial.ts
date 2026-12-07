@@ -51,8 +51,17 @@ export function usePlantaRadial(
         return node.nodeKey;
       }
     }
+    // Acceso acotado a un área (Leidy, coordinadores académicos): sin la
+    // dirección, si la planta tiene una sola cabeza la rueda arranca en ella
+    // y el panel muestra las cards de su equipo en vez de la lista anidada.
+    if (floorPersonId == null) {
+      const roots = forest.areas.flatMap((area) =>
+        area.schools.flatMap((school) => school.roots)
+      );
+      if (roots.length === 1) return roots[0].nodeKey;
+    }
     return null;
-  }, [catalog, index, floorPersonId]);
+  }, [catalog, index, floorPersonId, forest.areas]);
   // Con dirección, el nivel más alto es ella y no se puede salir de ahí. Sin
   // ella (acceso acotado a un área), se puede volver hasta la vista "Planta".
   const minDepth = floorKey ? 1 : 0;

@@ -97,6 +97,8 @@ function teamDepthFor(req: Request): number | null {
   const a = req.orbitUser?.orbitAccess;
   if (a === "lite") return 1;
   if (a === "coordinator") return Number.POSITIVE_INFINITY;
+  // Coordinador académico (ve toda el área, edita su subárbol).
+  if (req.orbitUser?.editTeamOnly) return Number.POSITIVE_INFINITY;
   return null;
 }
 
@@ -140,6 +142,31 @@ export async function personInTeamScope(
   personId: number | null | undefined
 ): Promise<boolean> {
   const team = await teamPersonIds(req);
+  if (team == null) return true;
+  if (personId == null || !Number.isFinite(Number(personId))) return false;
+  return team.includes(Number(personId));
+}
+
+/**
+ * Escritura recortada a su equipo: LITE / coordinador (recorte total) o
+ * coordinador académico que ve toda el área pero solo edita su subárbol.
+ */
+export function isEditTeamScopedRequest(req: Request): boolean {
+  return isTeamScopedRequest(req) || req.orbitUser?.editTeamOnly === true;
+}
+
+/** Ids que el usuario puede editar. `null` = sin recorte por equipo. */
+export function editTeamPersonIds(req: Request): number[] | null {
+  if (!isEditTeamScopedRequest(req)) return null;
+  return req.orbitUser?.teamPersonIds ?? [];
+}
+
+/** `true` si el usuario puede editar a la persona (sin recorte o de su equipo). */
+export async function personInEditScope(
+  req: Request,
+  personId: number | null | undefined
+): Promise<boolean> {
+  const team = editTeamPersonIds(req);
   if (team == null) return true;
   if (personId == null || !Number.isFinite(Number(personId))) return false;
   return team.includes(Number(personId));

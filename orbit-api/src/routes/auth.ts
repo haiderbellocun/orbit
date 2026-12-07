@@ -9,7 +9,6 @@ import {
   isEmailOnOrbitAllowlist,
   isEmailVacancyAdmin,
   isInformationManagementUser,
-  ACADEMIC_COORDINATOR_CAPABILITIES,
   LITE_CAPABILITIES,
   resolveAllowlistAdminAccess,
   resolvePlantaActivaGrantAccess,
@@ -17,7 +16,10 @@ import {
   type OrbitAccess,
   type OrbitCapability,
 } from "../lib/orbitCapabilities";
-import { getPlantaActivaGrant } from "../lib/plantaActivaAccess";
+import {
+  academicCoordinatorPlantaGrant,
+  getPlantaActivaGrant,
+} from "../lib/plantaActivaAccess";
 import { isOrbitDev } from "../lib/retiredAreas";
 import { isAcademicCoordinatorRoleId, isLitePersonRole } from "../lib/liteScope";
 import { recordAppLoginAsync } from "../lib/loginAppsLog";
@@ -265,8 +267,13 @@ async function gateOrbitRoleAndLite(
     };
   }
 
+  // Coordinadores académicos: mismo alcance que Leidy (toda el área académica).
   const grant =
-    getPlantaActivaGrant(emailNorm) ?? getPlantaActivaGrant(personEmailNorm);
+    getPlantaActivaGrant(emailNorm) ??
+    getPlantaActivaGrant(personEmailNorm) ??
+    (isAcademicCoordinatorRoleId(person.role_id)
+      ? academicCoordinatorPlantaGrant(emailNorm || personEmailNorm)
+      : null);
   if (grant) {
     const { orbitAccess, capabilities } = resolvePlantaActivaGrantAccess(grant);
     return {
@@ -306,20 +313,6 @@ async function gateOrbitRoleAndLite(
       ok: true,
       orbitAccess: "full",
       capabilities: ensureInformationManagementCapabilities([], emailNorm || personEmailNorm),
-      schoolId: null,
-      areaId: null,
-      programIds: [],
-      plantaViewAreaIds: null,
-      plantaEditAreaIds: null,
-    };
-  }
-
-  // Coordinadores de escuela / especializaciones: su subárbol + Novedades.
-  if (isAcademicCoordinatorRoleId(person.role_id)) {
-    return {
-      ok: true,
-      orbitAccess: "coordinator",
-      capabilities: [...ACADEMIC_COORDINATOR_CAPABILITIES],
       schoolId: null,
       areaId: null,
       programIds: [],

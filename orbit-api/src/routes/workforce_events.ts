@@ -11,6 +11,7 @@ import {
 } from "../lib/newsScope";
 import { hasCapability, ORBIT_CAPABILITY } from "../lib/orbitCapabilities";
 import { orbitPersonIdFromRequest } from "../middleware/orbitAuth";
+import { personInEditScope } from "../lib/liteScope";
 
 const router = Router();
 
@@ -550,6 +551,11 @@ router.post("/workforce-events/events", async (req, res) => {
       res.status(404).json({ error: "Persona no encontrada o fuera de alcance" });
       return;
     }
+    // Coordinador académico: ve novedades de toda el área, registra solo de su equipo.
+    if (!(await personInEditScope(req, personId))) {
+      res.status(403).json({ error: "Esta persona no está a tu cargo" });
+      return;
+    }
 
     const observation =
       typeof b.observation === "string" && b.observation.trim() !== ""
@@ -742,6 +748,10 @@ router.patch("/workforce-events/events/:id", async (req, res) => {
       return;
     }
     const cur = existing.rows[0] as Record<string, unknown>;
+    if (!(await personInEditScope(req, Number(cur.person_id)))) {
+      res.status(403).json({ error: "Esta persona no está a tu cargo" });
+      return;
+    }
     const previousStatus = String(cur.status);
 
     const sets: string[] = [];
