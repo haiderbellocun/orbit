@@ -31,6 +31,13 @@ import {
   type CatalogSchool,
 } from '@/src/lib/api';
 
+const HOURS_FORMAT = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 });
+
+/** Horas con máximo 2 decimales (evita 12.119999999999997). */
+function formatHours(value: number | null | undefined): string {
+  return value == null || !Number.isFinite(Number(value)) ? '—' : HOURS_FORMAT.format(Number(value));
+}
+
 interface SubstantiveHoursViewProps {
   searchQuery?: string;
   setSearchQuery?: (q: string) => void;
@@ -791,7 +798,7 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
                     <div>{row.contractType || '—'}</div>
                     <div className="text-xs text-orbit-muted">
                       {row.contractHoursWeekly != null
-                        ? `${row.contractHoursWeekly} h/sem`
+                        ? `${formatHours(row.contractHoursWeekly)} h/sem`
                         : row.workSchedule || '—'}
                     </div>
                   </td>
@@ -800,13 +807,13 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
                       <div>
                         <span className="text-orbit-muted">Cátedra:</span>{' '}
                         <span className="font-medium text-orbit-text-secondary">
-                          {row.catedraHours}
+                          {formatHours(row.catedraHours)}
                         </span>
                       </div>
                       <div>
                         <span className="text-orbit-muted">Preparación clase:</span>{' '}
                         <span className="font-medium text-orbit-text-secondary">
-                          {row.preparationHours}
+                          {formatHours(row.preparationHours)}
                         </span>
                         {!row.preparationRegistered && (row.specializationAca ?? 0) > 0 && (
                           <div
@@ -820,12 +827,12 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
                       <div>
                         <span className="text-orbit-muted">Sustantivas:</span>{' '}
                         <span className="font-medium text-orbit-text-secondary">
-                          {row.substantiveHoursAssigned}
+                          {formatHours(row.substantiveHoursAssigned)}
                         </span>
                       </div>
                       {row.substantiveHoursRemaining != null && (
                         <div className="font-semibold text-orbit-primary">
-                          Disponibles: {row.substantiveHoursRemaining}
+                          Disponibles: {formatHours(row.substantiveHoursRemaining)}
                         </div>
                       )}
                     </div>
@@ -951,26 +958,26 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
                       <span>Jornada semanal</span>
                       <span className="font-semibold text-orbit-text">
                         {modalTeacher.contractHoursWeekly != null
-                          ? `${modalTeacher.contractHoursWeekly} h`
+                          ? `${formatHours(modalTeacher.contractHoursWeekly)} h`
                           : '—'}
                       </span>
                     </div>
                     <div className="flex justify-between gap-3">
                       <span>Cátedra</span>
                       <span className="font-semibold text-orbit-text">
-                        {modalTeacher.catedraHours} h
+                        {formatHours(modalTeacher.catedraHours)} h
                       </span>
                     </div>
                     <div className="flex justify-between gap-3">
                       <span>Sustantivas</span>
                       <span className="font-semibold text-orbit-text">
-                        {modalTeacher.substantiveHoursAssigned} h
+                        {formatHours(modalTeacher.substantiveHoursAssigned)} h
                       </span>
                     </div>
                     <div className="flex justify-between gap-3">
                       <span>Preparación actual</span>
                       <span className="font-semibold text-orbit-text">
-                        {modalTeacher.preparationHours} h
+                        {formatHours(modalTeacher.preparationHours)} h
                       </span>
                     </div>
                   </div>
@@ -1002,7 +1009,7 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
                           : 'text-orbit-primary'
                       )}
                     >
-                      Disponibles tras el cambio: {prepBalancePreview} h/sem
+                      Disponibles tras el cambio: {formatHours(prepBalancePreview)} h/sem
                     </p>
                   )}
 
@@ -1053,7 +1060,7 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
                                 {a.categoryName}
                               </span>
                               <span className="text-orbit-primary font-bold shrink-0">
-                                {a.hoursQuantity} h
+                                {formatHours(a.hoursQuantity)} h
                               </span>
                             </div>
                             {a.tasks.length > 0 && (
