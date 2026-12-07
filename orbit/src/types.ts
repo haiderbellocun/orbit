@@ -45,6 +45,8 @@ export interface PlantaPerson {
   emergency_contact_relationship?: string | null;
   /** Enlace (Drive) a la hoja de vida: docentes (Base Consolidada) y planta (organigrama.person_cv). */
   cv_url?: string | null;
+  /** Foto de perfil (Organigrama: Google o subida). */
+  photo_url?: string | null;
   /** Si el usuario actual puede editar esta persona (API). */
   can_edit?: boolean;
 }

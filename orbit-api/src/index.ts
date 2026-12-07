@@ -15,6 +15,7 @@ import workforceEventsRouter from "./routes/workforce_events";
 import notificationsRouter from "./routes/notifications";
 import informationManagementRouter from "./routes/information_management";
 import rolesRouter from "./routes/roles";
+import personPhotosRouter from "./routes/personPhotos";
 import {
   orbitAuthMiddleware,
   orbitCapabilityByPathMiddleware,
@@ -48,6 +49,8 @@ app.use(
 app.use(express.json());
 
 app.use("/api", authRouter);
+// Fotos con URL firmada: van antes de la sesión porque <img> no manda token.
+app.use("/api", personPhotosRouter);
 app.use("/api", orbitAuthMiddleware);
 app.use("/api", orbitTeamScopeMiddleware);
 app.use("/api", orbitCapabilityByPathMiddleware);

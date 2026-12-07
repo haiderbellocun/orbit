@@ -4,13 +4,13 @@ import { ViewfinderCircleIcon } from '@heroicons/react/24/outline';
 import type { PlantaPerson } from '@/src/types';
 import { cn } from '@/src/lib/utils';
 import { displayCase } from '@/src/lib/displayText';
-import { personInitials } from '@/src/lib/roleHierarchy';
 import type { OrganizationForest, OrganizationNode } from '@/src/lib/organizationTree';
 import { Mark, toneOf } from '@/src/components/planta/TeamLevelView';
 import { TeamSummary } from '@/src/components/planta/TeamSummary';
 import { SecondInCommandBadges } from '@/src/components/planta/SecondInCommandBadges';
 import { useIsDarkTheme } from '@/src/lib/useIsDarkTheme';
 import { CvButton } from '@/src/components/planta/CvButton';
+import { PersonAvatar } from '@/src/components/planta/PersonAvatar';
 import { PersonProfileGrid } from '@/src/components/planta/PersonProfileGrid';
 
 type PlantaSearchResultsProps = {
@@ -239,9 +239,7 @@ export const PlantaSearchResults: React.FC<PlantaSearchResultsProps> = ({
               key={person.id}
               className="flex items-start gap-2.5 rounded-xl border border-orbit-border bg-orbit-surface p-2.5"
             >
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orbit-interactive text-xs font-bold text-orbit-muted">
-                {personInitials(person.name)}
-              </div>
+              <PersonAvatar person={person} className="h-9 w-9 rounded-lg text-xs" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-orbit-text">
                   {displayCase(person.name)}

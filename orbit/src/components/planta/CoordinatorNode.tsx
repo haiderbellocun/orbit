@@ -6,7 +6,7 @@ import {
 } from '@heroicons/react/24/solid';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { cn } from '@/src/lib/utils';
-import { getRoleBand, personInitials } from '@/src/lib/roleHierarchy';
+import { getRoleBand } from '@/src/lib/roleHierarchy';
 import { TeamSummary } from '@/src/components/planta/TeamSummary';
 import { FocusInWheelButton } from '@/src/components/planta/radial/PlantaWheelContext';
 import { schoolAccent } from '@/src/lib/schoolAccent';
@@ -17,8 +17,9 @@ import {
 } from '@/src/lib/organizationTree';
 import { LeaderNode } from '@/src/components/planta/LeaderNode';
 import { CollaboratorTable } from '@/src/components/planta/CollaboratorTable';
-import { PersonMark, UnitEmblem } from '@/src/components/planta/UnitEmblem';
-import { unitEmblemAssets, unitEmblemTone } from '@/src/lib/unitEmblem';
+import { UnitEmblem } from '@/src/components/planta/UnitEmblem';
+import { PersonAvatar } from '@/src/components/planta/PersonAvatar';
+import { unitEmblemTone } from '@/src/lib/unitEmblem';
 import { useIsDarkTheme } from '@/src/lib/useIsDarkTheme';
 import { SecondInCommandBadges } from '@/src/components/planta/SecondInCommandBadges';
 import { CvButton } from '@/src/components/planta/CvButton';
@@ -83,16 +84,11 @@ export const CoordinatorNode: React.FC<CoordinatorNodeProps> = React.memo(
           role={canExpand ? 'button' : undefined}
           aria-expanded={canExpand ? expanded : undefined}
         >
-          <div
-            className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl text-sm font-bold"
-            style={
-              unitEmblemAssets(person)
-                ? { backgroundColor: '#fff' }
-                : { backgroundColor: tone.soft, color: tone.accent }
-            }
-          >
-            <PersonMark subject={person} fallback={personInitials(person.name)} />
-          </div>
+          <PersonAvatar
+            person={person}
+            tone={tone}
+            className="h-12 w-12 rounded-xl text-sm"
+          />
           <div className="min-w-0 flex-1">
             <p className="text-[10px] font-bold uppercase tracking-widest text-orbit-muted">
               {displayCase(person.role_name) || 'Coordinador'}

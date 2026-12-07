@@ -57,6 +57,7 @@ import {
   sqlPersonStatusText,
 } from "../sql/personActive";
 import { normalizeSecondInCommandScopes } from "../lib/secondInCommand";
+import { attachStoredPhoto, ensurePersonPhotoTable } from "../lib/personPhotoStore";
 
 const router = Router();
 
@@ -132,6 +133,63 @@ const PLANTA_PERSON_SELECT = `
          mgr.full_name AS manager_name,
          COALESCE(mgr_r.name, '') AS manager_role_name,
          mgr.document AS manager_document`;
+
+/*
+ * Foto de perfil: la mantiene Organigrama (Google al iniciar sesión, o subida
+ * a mano) en organigrama.person_profile_state, con person_id = core.person.id.
+ * Si ese esquema no existe en el ambiente, Planta sigue funcionando sin fotos.
+ */
+let profilePhotoTable: Promise<boolean> | null = null;
+
+/**
+ * Las fotos subidas en Organigrama quedan con ruta relativa a su backend
+ * (/public/profile-photos/<id>.webp). Se completan con este origen.
+ */
+const ORGANIGRAMA_PUBLIC_ORIGIN = (() => {
+  const raw = (process.env.ORGANIGRAMA_PUBLIC_ORIGIN ?? "").trim().replace(/\/+$/, "");
+  return /^https?:\/\/[A-Za-z0-9.:-]+$/.test(raw)
+    ? raw
+    : "https://organigrama-backend-550902908078.us-central1.run.app";
+})();
+
+let storedPhotoTable: Promise<boolean> | null = null;
+
+/**
+ * Columnas `photo_url` (origen en Organigrama) y `photo_backup_v` (versión de
+ * la copia guardada en Orbit). Pasar cada fila por `attachStoredPhoto`, que
+ * prefiere la copia propia: así la foto no se pierde si el origen desaparece.
+ */
+async function profilePhotoSql(prefix: string): Promise<{ select: string; join: string }> {
+  const selects: string[] = [];
+  const joins: string[] = [];
+  if (prefix === "core.") {
+    profilePhotoTable ??= pool
+      .query(`SELECT to_regclass('organigrama.person_profile_state') IS NOT NULL AS ok`)
+      .then((r) => r.rows[0]?.ok === true)
+      .catch(() => false);
+    if (await profilePhotoTable) {
+      selects.push(`CASE
+         WHEN TRIM(pps.profile_photo_url) LIKE '/%'
+           THEN '${ORGANIGRAMA_PUBLIC_ORIGIN}' || TRIM(pps.profile_photo_url)
+         ELSE NULLIF(TRIM(pps.profile_photo_url), '')
+       END AS photo_url`);
+      joins.push("LEFT JOIN organigrama.person_profile_state pps ON pps.person_id = p.id");
+    }
+    storedPhotoTable ??= ensurePersonPhotoTable()
+      .then(() => true)
+      .catch((e) => {
+        console.error("[person-photo] no se pudo preparar orbit_media.person_photo:", e);
+        storedPhotoTable = null;
+        return false;
+      });
+    if (await storedPhotoTable) {
+      selects.push(`(EXTRACT(EPOCH FROM ph.updated_at)::bigint)::text AS photo_backup_v`);
+      joins.push("LEFT JOIN orbit_media.person_photo ph ON ph.person_id = p.id");
+    }
+  }
+  if (!selects.some((s) => s.endsWith("AS photo_url"))) selects.unshift("NULL::text AS photo_url");
+  return { select: selects.join(",\n         "), join: joins.join("\n       ") };
+}
 
 function plantaPersonJoins(prefix: string): string {
   return `FROM ${prefix}person p
@@ -418,6 +476,7 @@ router.get("/planta-activa", async (req: Request, res: Response) => {
 
     const where = `WHERE ${conditions.join(" AND ")}`;
 
+    const photo = await profilePhotoSql(prefix);
     const result = await pool.query(
       `SELECT
          p.id,
@@ -433,6 +492,7 @@ router.get("/planta-activa", async (req: Request, res: Response) => {
          NULLIF(TRIM(p.emergency_contact_phone), '') AS emergency_contact_phone,
          NULLIF(TRIM(p.emergency_contact_relationship), '') AS emergency_contact_relationship,
          NULLIF(TRIM(p.cv_url), '') AS cv_url,
+         ${photo.select},
          p.area_id,
          COALESCE(a.name, '') AS area,
          p.school_id,
@@ -456,6 +516,7 @@ router.get("/planta-activa", async (req: Request, res: Response) => {
        LEFT JOIN ${prefix}area a ON a.id = COALESCE(p.area_id, s.area_id)
        LEFT JOIN ${prefix}person mgr ON mgr.id = p.manager_id
        LEFT JOIN ${prefix}role mgr_r ON mgr_r.id = mgr.role_id
+       ${photo.join}
        ${where}
        ORDER BY p.full_name ASC NULLS LAST
        LIMIT $${i} OFFSET $${i + 1}`,
@@ -464,7 +525,8 @@ router.get("/planta-activa", async (req: Request, res: Response) => {
 
     const total =
       result.rows.length > 0 ? Number(result.rows[0].total_count) : 0;
-    const data = result.rows.map((row: Record<string, unknown>) => {
+    const data = result.rows.map((rawRow: Record<string, unknown>) => {
+      const row = attachStoredPhoto(rawRow);
       const {
         total_count: _tc,
         effective_area_id: ea,
@@ -535,12 +597,15 @@ router.get("/planta-activa/:id", async (req: Request, res: Response) => {
     const schoolScope = schoolScopeFromRequest(req);
     const plantaGrant = plantaGrantFromRequest(req);
 
+    const photo = await profilePhotoSql(prefix);
     const { rows } = await pool.query(
       `SELECT
          ${PLANTA_PERSON_SELECT},
+         ${photo.select},
          ${sqlPersonStatusText("p")} AS status,
          ${effectiveAreaSql()} AS effective_area_id
        ${plantaPersonJoins(prefix)}
+       ${photo.join}
        WHERE p.id = $1`,
       [id]
     );
@@ -550,7 +615,7 @@ router.get("/planta-activa/:id", async (req: Request, res: Response) => {
       return;
     }
 
-    const row = rows[0] as Record<string, unknown>;
+    const row = attachStoredPhoto(rows[0] as Record<string, unknown>);
     if (
       schoolScope != null &&
       (row.school_id == null || Number(row.school_id) !== schoolScope.schoolId)
@@ -622,16 +687,20 @@ async function loadPlantaPersonDetail(
   prefix: string,
   id: number
 ): Promise<Record<string, unknown> | null> {
+  const photo = await profilePhotoSql(prefix);
   const detail = await pool.query(
     `SELECT
        ${PLANTA_PERSON_SELECT},
+       ${photo.select},
        ${sqlPersonStatusText("p")} AS status,
        ${effectiveAreaSql()} AS effective_area_id
      ${plantaPersonJoins(prefix)}
+     ${photo.join}
      WHERE p.id = $1`,
     [id]
   );
-  return (detail.rows[0] as Record<string, unknown> | undefined) ?? null;
+  const found = detail.rows[0] as Record<string, unknown> | undefined;
+  return found ? attachStoredPhoto(found) : null;
 }
 
 /** POST /planta-activa — crear persona. */
@@ -1350,17 +1419,20 @@ router.patch("/planta-activa/:id", async (req: Request, res: Response) => {
       values
     );
 
+    const photo = await profilePhotoSql(prefix);
     const detail = await pool.query(
       `SELECT
          ${PLANTA_PERSON_SELECT},
+         ${photo.select},
          ${sqlPersonStatusText("p")} AS status,
          ${effectiveAreaSql()} AS effective_area_id
        ${plantaPersonJoins(prefix)}
+       ${photo.join}
        WHERE p.id = $1`,
       [id]
     );
 
-    const personRow = detail.rows[0] as Record<string, unknown>;
+    const personRow = attachStoredPhoto(detail.rows[0] as Record<string, unknown>);
     let createdVacancyId: string | null = null;
 
     const wasActive = Boolean(current.is_active);

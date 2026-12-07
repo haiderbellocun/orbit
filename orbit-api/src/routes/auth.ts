@@ -23,6 +23,7 @@ import {
 import { isOrbitDev } from "../lib/retiredAreas";
 import { isAcademicCoordinatorRoleId, isLitePersonRole } from "../lib/liteScope";
 import { recordAppLoginAsync } from "../lib/loginAppsLog";
+import { syncGoogleLoginPhoto } from "../lib/personPhotoStore";
 import { orbitAuthMiddleware } from "../middleware/orbitAuth";
 
 const router = Router();
@@ -622,6 +623,8 @@ async function completeGoogleSignInWithIdToken(
     }
 
     const personId = Number(person.person_id);
+    // Guarda la foto de Google (Organigrama + copia propia) sin demorar el login.
+    if (picture) void syncGoogleLoginPhoto(personId, picture);
     const userId = await upsertUserForLogin({
       personId,
       email,

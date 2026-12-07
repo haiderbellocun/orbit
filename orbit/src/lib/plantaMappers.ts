@@ -1,4 +1,5 @@
 import type { PlantaPerson } from '@/src/types';
+import { apiAssetUrl } from '@/src/lib/api';
 
 function numOrNull(v: unknown): number | null {
   if (v == null || v === '') return null;
@@ -21,6 +22,7 @@ export function mapPlantaFromApi(row: Record<string, unknown>): PlantaPerson {
     phone: String(row.phone ?? ''),
     address: row.address ? String(row.address) : undefined,
     cv_url: row.cv_url ? String(row.cv_url) : null,
+    photo_url: row.photo_url ? apiAssetUrl(String(row.photo_url)) : null,
     area_id: numOrNull(row.area_id),
     area: String(row.area ?? ''),
     school_id: numOrNull(row.school_id),

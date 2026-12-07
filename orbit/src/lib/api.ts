@@ -30,6 +30,11 @@ const BASE_URL = normalizeOrbitApiBase(
   import.meta.env.VITE_API_URL as string | undefined,
   DEFAULT_API_BASE
 );
+
+/** Recursos que sirve la API con ruta relativa (p. ej. fotos firmadas: "/person-photos/…"). */
+export function apiAssetUrl(pathOrUrl: string): string {
+  return pathOrUrl.startsWith('/') ? `${BASE_URL}${pathOrUrl}` : pathOrUrl;
+}
 /**
  * El import por multipart no puede ir al mismo host que el SPA si ese host es solo nginx estÃ¡tico
  * (p. ej. Cloud Run `orbit-frontend`): devuelve 413. Mismo host con reverse proxy a Express: `VITE_ALLOW_SAME_ORIGIN_API=true`.

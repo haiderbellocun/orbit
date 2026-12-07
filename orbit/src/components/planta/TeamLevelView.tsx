@@ -4,12 +4,11 @@ const STAFF_PAGE = 30;
 import { ChevronRightIcon, PencilSquareIcon } from '@heroicons/react/24/solid';
 import { cn } from '@/src/lib/utils';
 import { displayCase } from '@/src/lib/displayText';
-import { personInitials } from '@/src/lib/roleHierarchy';
 import { schoolAccent } from '@/src/lib/schoolAccent';
 import { splitReports, type OrganizationNode } from '@/src/lib/organizationTree';
-import { unitEmblemAssets, unitEmblemTone } from '@/src/lib/unitEmblem';
+import { unitEmblemTone } from '@/src/lib/unitEmblem';
 import { useIsDarkTheme } from '@/src/lib/useIsDarkTheme';
-import { PersonMark } from '@/src/components/planta/UnitEmblem';
+import { PersonAvatar } from '@/src/components/planta/PersonAvatar';
 import { TeamSummary } from '@/src/components/planta/TeamSummary';
 import { CollaboratorTable } from '@/src/components/planta/CollaboratorTable';
 import { SecondInCommandBadges } from '@/src/components/planta/SecondInCommandBadges';
@@ -40,19 +39,11 @@ export function toneOf(node: OrganizationNode, dark: boolean) {
 export function Mark({ node, size }: { node: OrganizationNode; size: 'sm' | 'md' }) {
   const tone = toneOf(node, useIsDarkTheme());
   return (
-    <div
-      className={cn(
-        'flex shrink-0 items-center justify-center overflow-hidden font-bold',
-        size === 'md' ? 'h-10 w-10 rounded-xl text-sm' : 'h-9 w-9 rounded-lg text-xs'
-      )}
-      style={
-        unitEmblemAssets(node.person)
-          ? { backgroundColor: '#fff' }
-          : { backgroundColor: tone.soft, color: tone.accent }
-      }
-    >
-      <PersonMark subject={node.person} fallback={personInitials(node.person.name)} />
-    </div>
+    <PersonAvatar
+      person={node.person}
+      tone={tone}
+      className={size === 'md' ? 'h-10 w-10 rounded-xl text-sm' : 'h-9 w-9 rounded-lg text-xs'}
+    />
   );
 }
 
