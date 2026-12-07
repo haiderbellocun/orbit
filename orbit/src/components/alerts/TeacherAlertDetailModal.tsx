@@ -377,7 +377,7 @@ export function TeacherAlertDetailModal({
 }) {
   const [detail, setDetail] = useState<TeacherAlertDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useState(true);
   const focusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -420,7 +420,7 @@ export function TeacherAlertDetailModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-80 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-80 flex items-center justify-center bg-black/40 p-2 backdrop-blur-[2px] sm:p-4"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       role="presentation"
     >
@@ -428,10 +428,10 @@ export function TeacherAlertDetailModal({
         role="dialog"
         aria-modal="true"
         aria-label={`Alertas de ${name}`}
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-orbit-border bg-orbit-surface shadow-2xl"
+        className="flex h-[94vh] w-full max-w-[min(1440px,96vw)] flex-col overflow-hidden rounded-2xl border border-orbit-border bg-orbit-surface shadow-2xl"
       >
         {/* Encabezado */}
-        <header className="flex items-start gap-3 border-b border-orbit-border px-5 py-4">
+        <header className="flex items-start gap-3 border-b border-orbit-border px-6 py-4">
           <div className="min-w-0 flex-1">
             <p className="text-[10px] font-bold uppercase tracking-widest text-orbit-muted">
               Alertas del docente{info ? ` · ${info.alerts.length}` : ''}
@@ -478,7 +478,7 @@ export function TeacherAlertDetailModal({
           </button>
         </header>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
           {error && <p className="rounded-lg bg-orbit-danger/10 px-3 py-2 text-sm text-orbit-danger">{error}</p>}
           {!detail && !error && (
             <p className="flex items-center gap-2 py-10 text-sm text-orbit-muted">
@@ -525,7 +525,8 @@ export function TeacherAlertDetailModal({
                 </p>
               )}
 
-              {/* Una tarjeta por alerta */}
+              {/* Una tarjeta por alerta: dos columnas cuando hay espacio y más de una. */}
+              <div className={cn('grid items-start gap-4', explanations.length > 1 && 'xl:grid-cols-2')}>
               {explanations.map((x) => {
                 const meta = TEACHER_ALERTS[x.key];
                 const isFocus = x.key === focus;
@@ -574,6 +575,7 @@ export function TeacherAlertDetailModal({
                   </section>
                 );
               })}
+              </div>
 
               {/* Todas las asignaciones, con su cálculo */}
               {detail.assignments.length > 0 && (
