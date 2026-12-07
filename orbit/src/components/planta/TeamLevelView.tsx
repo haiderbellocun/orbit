@@ -7,11 +7,14 @@ import { displayCase } from '@/src/lib/displayText';
 import { personInitials } from '@/src/lib/roleHierarchy';
 import { schoolAccent } from '@/src/lib/schoolAccent';
 import { splitReports, type OrganizationNode } from '@/src/lib/organizationTree';
-import { unitEmblemAssets } from '@/src/lib/unitEmblem';
+import { unitEmblemAssets, unitEmblemTone } from '@/src/lib/unitEmblem';
+import { useIsDarkTheme } from '@/src/lib/useIsDarkTheme';
 import { PersonMark } from '@/src/components/planta/UnitEmblem';
 import { TeamSummary } from '@/src/components/planta/TeamSummary';
 import { CollaboratorTable } from '@/src/components/planta/CollaboratorTable';
 import { SecondInCommandBadges } from '@/src/components/planta/SecondInCommandBadges';
+import { CvButton } from '@/src/components/planta/CvButton';
+import { PersonProfileGrid } from '@/src/components/planta/PersonProfileGrid';
 
 type TeamLevelViewProps = {
   node: OrganizationNode;
@@ -22,9 +25,10 @@ type TeamLevelViewProps = {
   canMutate: boolean;
 };
 
-export function toneOf(node: OrganizationNode) {
+/** Color de la tarjeta: el del emblema que se ve; si no tiene, el de su escuela. */
+export function toneOf(node: OrganizationNode, dark: boolean) {
   const p = node.person;
-  return schoolAccent({
+  return unitEmblemTone(p, dark) ?? schoolAccent({
     schoolId: p.school_id,
     schoolName: p.school,
     areaName: p.area,
@@ -34,7 +38,7 @@ export function toneOf(node: OrganizationNode) {
 }
 
 export function Mark({ node, size }: { node: OrganizationNode; size: 'sm' | 'md' }) {
-  const tone = toneOf(node);
+  const tone = toneOf(node, useIsDarkTheme());
   return (
     <div
       className={cn(
@@ -60,7 +64,7 @@ export function PersonCard({
   node: OrganizationNode;
   onManage: (personId: string) => void;
 }) {
-  const childTone = toneOf(node);
+  const childTone = toneOf(node, useIsDarkTheme());
   const p = node.person;
   return (
     <div
@@ -92,6 +96,7 @@ export function PersonCard({
           {p.document || 'Sin identificación'}
           {p.program ? ` · ${displayCase(p.program)}` : ''}
         </p>
+        <CvButton cvUrl={p.cv_url} className="mt-1.5" />
       </div>
       {p.can_edit !== false && (
         <button
@@ -124,7 +129,8 @@ export const TeamLevelView: React.FC<TeamLevelViewProps> = ({
   const person = node.person;
   const canEdit = person.can_edit === true;
   const { nested, collaborators } = splitReports(node);
-  const tone = toneOf(node);
+  const dark = useIsDarkTheme();
+  const tone = toneOf(node, dark);
   const staff = collaborators.filter((child) => child.band !== 'faculty');
   const faculty = collaborators.filter((child) => child.band === 'faculty');
   const [staffShown, setStaffShown] = useState(STAFF_PAGE);
@@ -134,7 +140,10 @@ export const TeamLevelView: React.FC<TeamLevelViewProps> = ({
     <div className="space-y-4">
       {/* Quien está en el centro de la rueda */}
       <div
-        className="flex items-center gap-3 rounded-xl border bg-orbit-surface px-3 py-2.5"
+        className={cn(
+          'flex gap-3 rounded-xl border bg-orbit-surface px-3 py-2.5',
+          node.children.length === 0 ? 'items-start' : 'items-center'
+        )}
         style={{ borderColor: tone.border, borderLeftWidth: 4, borderLeftColor: tone.accent }}
       >
         <Mark node={node} size="md" />
@@ -154,6 +163,7 @@ export const TeamLevelView: React.FC<TeamLevelViewProps> = ({
             )}
           </p>
           <SecondInCommandBadges person={person} />
+          <CvButton cvUrl={person.cv_url} className="mt-1" />
           {node.children.length === 0 && (
             <TeamSummary
               node={node}
@@ -162,6 +172,10 @@ export const TeamLevelView: React.FC<TeamLevelViewProps> = ({
               size="sm"
               className="mt-1"
             />
+          )}
+          {/* Sin equipo que listar debajo: se aprovecha el espacio con su ficha. */}
+          {node.children.length === 0 && (
+            <PersonProfileGrid person={person} className="mt-3" />
           )}
         </div>
         {canEdit ? (
@@ -186,7 +200,7 @@ export const TeamLevelView: React.FC<TeamLevelViewProps> = ({
           {/* auto-rows-fr: todas las tarjetas miden lo mismo que la más alta. */}
           <div className="grid auto-rows-fr gap-2 sm:grid-cols-2 2xl:grid-cols-3">
             {nested.map((child) => {
-              const childTone = toneOf(child);
+              const childTone = toneOf(child, dark);
               const childCanEdit = child.person.can_edit === true;
               const canEnter = child.children.length > 0;
               return (
@@ -232,6 +246,7 @@ export const TeamLevelView: React.FC<TeamLevelViewProps> = ({
                       size="sm"
                       className="mt-0.5"
                     />
+                    <CvButton cvUrl={child.person.cv_url} className="mt-1.5" />
                   </div>
                   <div className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
                     {childCanEdit && (

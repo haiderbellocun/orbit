@@ -17,8 +17,10 @@ import {
 } from '@/src/lib/organizationTree';
 import { CollaboratorTable } from '@/src/components/planta/CollaboratorTable';
 import { PersonMark, UnitEmblem } from '@/src/components/planta/UnitEmblem';
-import { unitEmblemAssets } from '@/src/lib/unitEmblem';
+import { unitEmblemAssets, unitEmblemTone } from '@/src/lib/unitEmblem';
+import { useIsDarkTheme } from '@/src/lib/useIsDarkTheme';
 import { SecondInCommandBadges } from '@/src/components/planta/SecondInCommandBadges';
+import { CvButton } from '@/src/components/planta/CvButton';
 
 type LeaderNodeProps = {
   node: OrganizationNode;
@@ -37,7 +39,8 @@ export const LeaderNode: React.FC<LeaderNodeProps> = React.memo(
     const { nested, collaborators } = splitReports(node);
     const canExpand = node.children.length > 0;
     const canEdit = person.can_edit === true;
-    const tone = schoolAccent({
+    const dark = useIsDarkTheme();
+    const tone = unitEmblemTone(person, dark) ?? schoolAccent({
       schoolId: person.school_id,
       schoolName: person.school,
       areaName: person.area,
@@ -117,6 +120,7 @@ export const LeaderNode: React.FC<LeaderNodeProps> = React.memo(
                 size="sm"
                 className="mt-1"
               />
+              <CvButton cvUrl={person.cv_url} className="mt-1.5" />
             </div>
             <div
               className="flex shrink-0 items-center gap-1"

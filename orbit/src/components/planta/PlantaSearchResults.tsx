@@ -9,6 +9,9 @@ import type { OrganizationForest, OrganizationNode } from '@/src/lib/organizatio
 import { Mark, toneOf } from '@/src/components/planta/TeamLevelView';
 import { TeamSummary } from '@/src/components/planta/TeamSummary';
 import { SecondInCommandBadges } from '@/src/components/planta/SecondInCommandBadges';
+import { useIsDarkTheme } from '@/src/lib/useIsDarkTheme';
+import { CvButton } from '@/src/components/planta/CvButton';
+import { PersonProfileGrid } from '@/src/components/planta/PersonProfileGrid';
 
 type PlantaSearchResultsProps = {
   forest: OrganizationForest;
@@ -22,7 +25,30 @@ type PlantaSearchResultsProps = {
 
 type Hit = { node: OrganizationNode; chain: OrganizationNode[] };
 
+/** Datos de contacto e identificación, igual que en las tarjetas de equipo. */
+function PersonDetails({ person }: { person: PlantaPerson }) {
+  const unit = displayCase(person.program) || displayCase(person.area);
+  return (
+    <>
+      <p className="truncate text-xs text-orbit-muted" title={person.edu_email || undefined}>
+        {person.edu_email?.trim() || (
+          <span className="font-semibold text-orbit-danger">Sin correo CUN</span>
+        )}
+      </p>
+      <p className="truncate text-[11px] text-orbit-muted">
+        {person.document || 'Sin identificación'}
+        {unit ? ` · ${unit}` : ''}
+        {person.status !== 'active' && (
+          <span className="ml-2 font-semibold">Inactivo</span>
+        )}
+      </p>
+    </>
+  );
+}
+
 const PAGE_SIZE = 60;
+/** Con pocos resultados sobra espacio: cada persona muestra su ficha completa. */
+const DETAIL_MAX = 3;
 
 /**
  * Resultados de búsqueda de Planta Activa como lista plana ordenada por
@@ -68,6 +94,7 @@ export const PlantaSearchResults: React.FC<PlantaSearchResultsProps> = ({
     return { hits: list, loose: looseList };
   }, [forest, matches]);
 
+  const dark = useIsDarkTheme();
   const [shown, setShown] = useState(PAGE_SIZE);
   useEffect(() => setShown(PAGE_SIZE), [hits]);
 
@@ -80,6 +107,14 @@ export const PlantaSearchResults: React.FC<PlantaSearchResultsProps> = ({
   }
 
   const visible = hits.slice(0, shown);
+  const detailed = hits.length + loose.length <= DETAIL_MAX;
+  // La ficha no navega: se puede seleccionar y copiar sin mover la rueda.
+  const profile = (p: PlantaPerson) =>
+    detailed ? (
+      <div onClick={(e) => e.stopPropagation()} className="mt-2 cursor-auto">
+        <PersonProfileGrid person={p} />
+      </div>
+    ) : null;
   let lastDepth = -1;
 
   return (
@@ -91,7 +126,7 @@ export const PlantaSearchResults: React.FC<PlantaSearchResultsProps> = ({
       </p>
       {visible.map(({ node, chain }) => {
         const person = node.person;
-        const tone = toneOf(node);
+        const tone = toneOf(node, dark);
         const canEdit = person.can_edit === true;
         // Una línea suave separa cada escalón de la jerarquía, sin nombrarlo.
         const newTier = lastDepth !== -1 && chain.length !== lastDepth;
@@ -121,6 +156,7 @@ export const PlantaSearchResults: React.FC<PlantaSearchResultsProps> = ({
                     {displayCase(person.role_name)}
                   </span>
                 </p>
+                {!detailed && <PersonDetails person={person} />}
                 {chain.length > 0 && (
                   <p
                     className="flex min-w-0 items-center gap-0.5 truncate text-[11px] text-orbit-muted"
@@ -152,6 +188,8 @@ export const PlantaSearchResults: React.FC<PlantaSearchResultsProps> = ({
                     className="mt-0.5"
                   />
                 )}
+                <CvButton cvUrl={person.cv_url} className="mt-1" />
+                {profile(person)}
               </div>
               <div className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
                 {canEdit && (
@@ -199,7 +237,7 @@ export const PlantaSearchResults: React.FC<PlantaSearchResultsProps> = ({
           {loose.map((person) => (
             <div
               key={person.id}
-              className="flex items-center gap-2.5 rounded-xl border border-orbit-border bg-orbit-surface p-2.5"
+              className="flex items-start gap-2.5 rounded-xl border border-orbit-border bg-orbit-surface p-2.5"
             >
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orbit-interactive text-xs font-bold text-orbit-muted">
                 {personInitials(person.name)}
@@ -211,9 +249,9 @@ export const PlantaSearchResults: React.FC<PlantaSearchResultsProps> = ({
                     {displayCase(person.role_name)}
                   </span>
                 </p>
-                <p className="truncate text-[11px] text-orbit-muted">
-                  {displayCase(person.area) || 'Sin área'}
-                </p>
+                {!detailed && <PersonDetails person={person} />}
+                <CvButton cvUrl={person.cv_url} className="mt-1" />
+                {profile(person)}
               </div>
               {person.can_edit !== false && (
                 <button

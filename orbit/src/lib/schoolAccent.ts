@@ -41,6 +41,11 @@ function tone(accent: string, _soft: string): SchoolAccent {
   };
 }
 
+/** Tono (acento, fondo suave, borde) a partir de un color cualquiera, p. ej. el del emblema. */
+export function accentTone(accent: string): SchoolAccent {
+  return tone(accent, '');
+}
+
 function hexToRgba(hex: string, alpha: number): string {
   const n = hex.replace('#', '');
   const r = Number.parseInt(n.slice(0, 2), 16);

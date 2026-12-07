@@ -141,9 +141,9 @@ async function ensureSecondInCommandScopes(): Promise<void> {
 }
 
 /**
- * Enlace a la hoja de vida (Drive) del docente. Lo llena
- * scripts/sync-cv-urls-docentes.mjs solo para docentes activos de la
- * Base Consolidada; se usa en el Excel "Docentes" de Planta Activa.
+ * Enlace a la hoja de vida (Drive). Lo llenan
+ * scripts/sync-cv-urls-docentes.mjs (docentes activos de la Base Consolidada)
+ * y scripts/sync-cv-urls-planta.mjs (planta, desde organigrama.person_cv).
  */
 async function ensurePersonCvUrl(): Promise<void> {
   await pool.query(`

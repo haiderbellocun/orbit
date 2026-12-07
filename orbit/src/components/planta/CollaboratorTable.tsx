@@ -28,7 +28,7 @@ export const CollaboratorTable: React.FC<CollaboratorTableProps> = ({
   if (nodes.length === 0) return null;
   // Si nadie del grupo tiene programa, la columna solo mostraría "—".
   const showProgram = nodes.some((node) => node.person.program?.trim());
-  // Igual con la hoja de vida: hoy solo la tienen docentes (cv_url).
+  // Igual con la hoja de vida (cv_url): docentes y planta, no todos la tienen.
   const showCv = nodes.some((node) => node.person.cv_url?.trim());
   const visibleNodes = nodes.length > PAGE_SIZE ? nodes.slice(0, shown) : nodes;
   const remaining = nodes.length - visibleNodes.length;

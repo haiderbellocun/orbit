@@ -6,6 +6,7 @@ import { cn } from '@/src/lib/utils';
 import { teamComposition, type OrganizationNode } from '@/src/lib/organizationTree';
 import { schoolAccent } from '@/src/lib/schoolAccent';
 import { unitEmblemAssets, unitEmblemColor } from '@/src/lib/unitEmblem';
+import { useIsDarkTheme } from '@/src/lib/useIsDarkTheme';
 import type { PlantaPerson } from '@/src/types';
 import type { WheelEntry } from '@/src/components/planta/radial/radialModel';
 import {
@@ -85,23 +86,6 @@ function accentOf(person: PlantaPerson | null | undefined): string {
     roleName: person.role_name,
     personName: person.name,
   }).accent;
-}
-
-/** true cuando Orbit está en tema oscuro (`data-theme="dark"` en <html>). */
-function useIsDarkTheme(): boolean {
-  const read = () =>
-    typeof document !== 'undefined' &&
-    document.documentElement.getAttribute('data-theme') === 'dark';
-  const [dark, setDark] = useState(read);
-  useEffect(() => {
-    const observer = new MutationObserver(() => setDark(read()));
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme'],
-    });
-    return () => observer.disconnect();
-  }, []);
-  return dark;
 }
 
 function assetUrl(asset: string): string {

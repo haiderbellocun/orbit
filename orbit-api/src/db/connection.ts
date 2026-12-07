@@ -83,6 +83,16 @@ export const pool = new Pool({
   // POST /api/auth/google puede colgarse minutos hasta timeout del SO.
   connectionTimeoutMillis: parsePositiveInt(process.env.DB_CONNECTION_TIMEOUT_MS, 15_000),
   max: parsePositiveInt(process.env.DB_POOL_MAX, 10),
+  // Cierra conexiones ociosas antes de que la red / Cloud SQL las corte.
+  idleTimeoutMillis: parsePositiveInt(process.env.DB_IDLE_TIMEOUT_MS, 30_000),
+  keepAlive: true,
+});
+
+// Una conexión ociosa cortada por el servidor (ECONNRESET) emite `error` en el
+// pool. Sin este manejador el evento no se captura y tumba el proceso; el pool
+// ya descarta ese cliente y abre otro en la siguiente consulta.
+pool.on("error", (err) => {
+  console.error("Postgres pool: conexión ociosa descartada:", err.message);
 });
 
 export async function verifyConnection(): Promise<boolean> {

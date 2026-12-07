@@ -1,3 +1,4 @@
+import { accentTone, type SchoolAccent } from '@/src/lib/schoolAccent';
 export type UnitSubject = { document?: string; name?: string; area?: string; school?: string; program?: string; role_name?: string };
 
 const fold = (value = '') => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
@@ -202,6 +203,15 @@ const EMBLEM_COLOR: Record<string, string> = {
   'darkmode/OPERACION ACADEMICA.svg': '#5765AA',
   'darkmode/TRNASFOR EMPRESARIAL.svg': '#7A00BA',
 };
+
+/**
+ * Tono de tarjeta tomado del emblema que se ve (mismo color que la rueda), o
+ * null si la persona no tiene emblema y debe usarse el de su escuela/área.
+ */
+export function unitEmblemTone(subject: UnitSubject | null, dark: boolean): SchoolAccent | null {
+  const color = unitEmblemColor(subject, null, dark);
+  return color ? accentTone(color) : null;
+}
 
 /** Color del animal que se muestra para esta persona/unidad en el tema dado. */
 export function unitEmblemColor(
