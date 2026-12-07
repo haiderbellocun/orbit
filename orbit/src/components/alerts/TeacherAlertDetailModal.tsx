@@ -49,7 +49,7 @@ function levelLabel(a: Assignment) {
 function contractLabel(hours: number | null | undefined) {
   if (hours === 42) return 'tiempo completo (42 h)';
   if (hours === 21) return 'medio tiempo (21 h)';
-  return hours != null ? `${hours} h` : 'sin jornada';
+  return hours != null ? `${hours} h` : 'sin contrato';
 }
 
 type Explanation = {
@@ -188,13 +188,17 @@ function buildExplanations(d: TeacherAlertDetail): Explanation[] {
           key,
           what: (
             <>
-              No tiene una jornada reconocible: contrato <b>{d.person.contract_type || 'sin registrar'}</b>, jornada{' '}
-              <b>{d.person.work_schedule || 'sin registrar'}</b>. Sin eso no se sabe si son 21 o 42 h, y no se puede calcular
-              el balance ni el tope virtual.
+              No tiene contrato registrado
+              {d.person.work_schedule ? (
+                <>
+                  {' '}reconocible (dice <b>{d.person.work_schedule}</b>)
+                </>
+              ) : null}
+              . Sin eso no se sabe si son 21 o 42 h, y no se puede calcular el balance ni el tope virtual.
             </>
           ),
-          rule: 'Todo docente con carga necesita tipo de contrato y jornada (medio tiempo 21 h / tiempo completo 42 h).',
-          actions: ['Registrar el tipo de contrato y la jornada en Planta Activa (Gestionar persona).'],
+          rule: 'Todo docente con carga necesita contrato: tiempo completo (42 h) o medio tiempo (21 h).',
+          actions: ['Registrar el contrato en Planta Activa (Gestionar persona → Contrato).'],
         });
         break;
       case 'no_responsible':

@@ -647,7 +647,7 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
                     <option value="">Todas</option>
                     <option value="available">Con horas disponibles</option>
                     <option value="none">Sin horas disponibles</option>
-                    <option value="unknown">Sin jornada definida</option>
+                    <option value="unknown">Sin contrato</option>
                   </select>
                 </label>
                 <label className="space-y-1">

@@ -1,4 +1,4 @@
-import type { PlantaPerson } from '@/src/types';
+import type { PlantaContract, PlantaPerson } from '@/src/types';
 import { apiAssetUrl } from '@/src/lib/api';
 
 function numOrNull(v: unknown): number | null {
@@ -50,8 +50,28 @@ export function mapPlantaFromApi(row: Record<string, unknown>): PlantaPerson {
     emergency_contact_relationship: row.emergency_contact_relationship
       ? String(row.emergency_contact_relationship)
       : null,
+    contract: mapContract(row),
     can_edit:
       typeof row.can_edit === 'boolean' ? row.can_edit : undefined,
+  };
+}
+
+function strOrNull(v: unknown): string | null {
+  return v == null || v === '' ? null : String(v);
+}
+
+/** undefined = la fila no trae datos de contrato (listados); null = sin contrato. */
+function mapContract(row: Record<string, unknown>): PlantaContract | null | undefined {
+  if (!('contract_type_id' in row)) return undefined;
+  if (row.contract_type_id == null) return null;
+  const schedule = row.contract_schedule;
+  return {
+    schedule: schedule === 'full_time' || schedule === 'half_time' ? schedule : null,
+    work_schedule: strOrNull(row.contract_work_schedule),
+    type: strOrNull(row.contract_type),
+    modality: strOrNull(row.contract_modality),
+    start_date: strOrNull(row.contract_start_date),
+    end_date: strOrNull(row.contract_end_date),
   };
 }
 

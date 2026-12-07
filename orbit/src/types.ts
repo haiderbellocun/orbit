@@ -47,9 +47,24 @@ export interface PlantaPerson {
   cv_url?: string | null;
   /** Foto de perfil (Organigrama: Google o subida). */
   photo_url?: string | null;
+  /** Contrato (core.contract_type). Solo viene en el detalle de la persona. */
+  contract?: PlantaContract | null;
   /** Si el usuario actual puede editar esta persona (API). */
   can_edit?: boolean;
 }
+
+export type ContractSchedule = 'full_time' | 'half_time';
+
+export type PlantaContract = {
+  /** null = hay contrato pero la jornada guardada no se reconoce. */
+  schedule: ContractSchedule | null;
+  work_schedule: string | null;
+  /** F (término fijo), I (indefinido), L (obra o labor) u otro código. */
+  type: string | null;
+  modality: string | null;
+  start_date: string | null;
+  end_date: string | null;
+};
 
 export type OrgChartGraphPayload = {
   version: {

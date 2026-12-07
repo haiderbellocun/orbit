@@ -841,7 +841,7 @@ router.get("/academic-load/export", async (req: Request, res: Response) => {
         difference,
         balance_status:
           difference == null
-            ? "Sin jornada definida"
+            ? "Sin contrato"
             : difference > 0
               ? "Con disponibilidad"
               : difference === 0

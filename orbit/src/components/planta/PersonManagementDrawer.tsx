@@ -2,7 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { XMarkIcon, PlusIcon } from '@heroicons/react/24/solid';
 import { motion, useReducedMotion } from 'motion/react';
 import { cn } from '@/src/lib/utils';
-import type { OrgChartGraphPayload, PlantaPerson } from '@/src/types';
+import type {
+  ContractSchedule,
+  OrgChartGraphPayload,
+  PlantaContract,
+  PlantaPerson,
+} from '@/src/types';
 import type {
   CatalogArea,
   CatalogProgram,
@@ -31,7 +36,36 @@ export type PlantaEditForm = {
   role_id: string;
   is_active: boolean;
   create_vacancy: boolean;
+  /** '' = sin contrato (solo al editar; al crear es obligatorio). */
+  contract_schedule: '' | ContractSchedule;
+  contract_type: string;
+  contract_modality: string;
+  contract_start: string;
+  contract_end: string;
+  /** Solo se envía el contrato si el usuario lo tocó. */
+  contract_dirty: boolean;
 };
+
+export const EMPTY_CONTRACT_FIELDS = {
+  contract_schedule: '',
+  contract_type: '',
+  contract_modality: '',
+  contract_start: '',
+  contract_end: '',
+  contract_dirty: false,
+} as const satisfies Partial<PlantaEditForm>;
+
+export function contractFormFields(contract: PlantaContract | null | undefined) {
+  if (!contract) return { ...EMPTY_CONTRACT_FIELDS };
+  return {
+    contract_schedule: contract.schedule ?? ('' as const),
+    contract_type: contract.type ?? '',
+    contract_modality: contract.modality ?? '',
+    contract_start: contract.start_date ?? '',
+    contract_end: contract.end_date ?? '',
+    contract_dirty: false,
+  };
+}
 
 type PersonManagementDrawerProps = {
   mode: 'create' | 'edit';
@@ -127,6 +161,9 @@ export const PersonManagementDrawer: React.FC<PersonManagementDrawerProps> = ({
     setScopeInput('');
   };
   const selectedRoleName = roles.find((r) => String(r.id) === form.role_id)?.name;
+  const creating = mode === 'create';
+  // Hay áreas administrativas sin escuelas: ahí la escuela no se exige.
+  const schoolRequired = creating && Boolean(form.area_id) && schools.length > 0;
   const inactivating =
     mode === 'edit' && person?.status === 'active' && !form.is_active;
   const skipsAutoVacancy = roleSkipsAutoVacancy(selectedRoleName);
@@ -223,6 +260,7 @@ export const PersonManagementDrawer: React.FC<PersonManagementDrawerProps> = ({
                     <label className="space-y-1.5 sm:col-span-2">
                       <span className="text-[10px] font-bold uppercase tracking-widest text-orbit-muted">
                         Nombre completo
+                        {creating && <RequiredMark />}
                       </span>
                       <input
                         value={form.full_name}
@@ -237,6 +275,7 @@ export const PersonManagementDrawer: React.FC<PersonManagementDrawerProps> = ({
                     <label className="space-y-1.5">
                       <span className="text-[10px] font-bold uppercase tracking-widest text-orbit-muted">
                         Identificación
+                        {creating && <RequiredMark />}
                       </span>
                       <input
                         value={form.document}
@@ -281,6 +320,7 @@ export const PersonManagementDrawer: React.FC<PersonManagementDrawerProps> = ({
                     <label className="space-y-1.5">
                       <span className="text-[10px] font-bold uppercase tracking-widest text-orbit-muted">
                         Correo institucional
+                        {creating && <RequiredMark />}
                       </span>
                       <input
                         type="email"
@@ -289,6 +329,7 @@ export const PersonManagementDrawer: React.FC<PersonManagementDrawerProps> = ({
                           setForm((f) => ({ ...f, edu_email: e.target.value }))
                         }
                         className={PLANTA_SELECT_CLASS}
+                        required={creating}
                         disabled={!canEditPerson}
                       />
                     </label>
@@ -398,6 +439,7 @@ export const PersonManagementDrawer: React.FC<PersonManagementDrawerProps> = ({
                     <label className="space-y-1.5">
                       <span className="text-[10px] font-bold uppercase tracking-widest text-orbit-muted">
                         Área
+                        {creating && <RequiredMark />}
                       </span>
                       <select
                         value={form.area_id}
@@ -410,11 +452,11 @@ export const PersonManagementDrawer: React.FC<PersonManagementDrawerProps> = ({
                           }))
                         }
                         className={PLANTA_SELECT_CLASS}
-                        required={areaRequired}
+                        required={areaRequired || creating}
                         disabled={!canEditPerson || lockStructure}
                       >
-                        {showEmptyAreaOption && <option value="">Sin área</option>}
-                        {!showEmptyAreaOption && (
+                        {showEmptyAreaOption && !creating && <option value="">Sin área</option>}
+                        {(!showEmptyAreaOption || creating) && (
                           <option value="" disabled>
                             Seleccione área
                           </option>
@@ -429,6 +471,7 @@ export const PersonManagementDrawer: React.FC<PersonManagementDrawerProps> = ({
                     <label className="space-y-1.5">
                       <span className="text-[10px] font-bold uppercase tracking-widest text-orbit-muted">
                         Escuela
+                        {schoolRequired && <RequiredMark />}
                       </span>
                       <select
                         value={form.school_id}
@@ -440,9 +483,16 @@ export const PersonManagementDrawer: React.FC<PersonManagementDrawerProps> = ({
                           }))
                         }
                         className={PLANTA_SELECT_CLASS}
+                        required={schoolRequired}
                         disabled={!canEditPerson || lockStructure}
                       >
-                        <option value="">Sin escuela</option>
+                        {schoolRequired ? (
+                          <option value="" disabled>
+                            Seleccione escuela
+                          </option>
+                        ) : (
+                          <option value="">Sin escuela</option>
+                        )}
                         {schools.map((s) => (
                           <option key={s.id} value={s.id}>
                             {s.name}
@@ -495,6 +545,13 @@ export const PersonManagementDrawer: React.FC<PersonManagementDrawerProps> = ({
                     </label>
                   </div>
                 </section>
+                <ContractSection
+                  mode={mode}
+                  form={form}
+                  setForm={setForm}
+                  savedContract={person?.contract}
+                  disabled={!canEditPerson}
+                />
                 {mode === 'edit' && (
                   <section className="space-y-3">
                     <h4 className="text-sm font-semibold text-orbit-text">Segundo al mando</h4>
@@ -743,3 +800,158 @@ export const PersonManagementDrawer: React.FC<PersonManagementDrawerProps> = ({
     </motion.div>
   );
 };
+
+const CONTRACT_TYPE_LABELS: Record<string, string> = {
+  F: 'Término fijo',
+  I: 'Indefinido',
+  L: 'Obra o labor',
+};
+
+const SCHEDULE_OPTIONS: Array<{ value: ContractSchedule; title: string; hint: string }> = [
+  { value: 'full_time', title: 'Tiempo completo', hint: '42 h semanales' },
+  { value: 'half_time', title: 'Medio tiempo', hint: '21 h semanales' },
+];
+
+function RequiredMark() {
+  return (
+    <span className="ml-1 text-orbit-danger" aria-hidden="true">
+      *
+    </span>
+  );
+}
+
+/**
+ * Contrato de la persona. La jornada define sola las horas semanales (42/21)
+ * que usan Carga Académica y Balance carga. Al crear es obligatoria.
+ */
+function ContractSection({
+  mode,
+  form,
+  setForm,
+  savedContract,
+  disabled,
+}: {
+  mode: 'create' | 'edit';
+  form: PlantaEditForm;
+  setForm: React.Dispatch<React.SetStateAction<PlantaEditForm>>;
+  savedContract: PlantaContract | null | undefined;
+  disabled: boolean;
+}) {
+  const set = (patch: Partial<PlantaEditForm>) =>
+    setForm((f) => ({ ...f, ...patch, contract_dirty: true }));
+  const noContract = form.contract_schedule === '';
+  const detailsDisabled = disabled || noContract;
+  // Contrato guardado con una jornada que no se reconoce (p. ej. "0").
+  const unrecognized =
+    !form.contract_dirty && savedContract != null && savedContract.schedule == null;
+  const typeOptions = Object.keys(CONTRACT_TYPE_LABELS);
+  if (form.contract_type && !typeOptions.includes(form.contract_type)) {
+    typeOptions.push(form.contract_type);
+  }
+  const labelClass = 'text-[10px] font-bold uppercase tracking-widest text-orbit-muted';
+
+  return (
+    <section className="space-y-3">
+      <div>
+        <h4 className={labelClass}>Contrato</h4>
+        <p className="mt-0.5 text-xs text-orbit-muted">
+          La jornada fija sola las horas de contrato en Carga Académica y Balance carga.
+        </p>
+      </div>
+
+      <label className="block space-y-1.5">
+        <span className={labelClass}>
+          Tipo de contrato
+          {mode === 'create' && <RequiredMark />}
+        </span>
+        <select
+          value={form.contract_schedule}
+          onChange={(e) =>
+            set({ contract_schedule: e.target.value as PlantaEditForm['contract_schedule'] })
+          }
+          className={PLANTA_SELECT_CLASS}
+          required={mode === 'create'}
+          disabled={disabled}
+        >
+          {mode === 'create' ? (
+            <option value="" disabled>
+              Seleccione tipo de contrato
+            </option>
+          ) : (
+            <option value="">Sin contrato</option>
+          )}
+          {SCHEDULE_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.title} · {o.hint}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {unrecognized && (
+        <p className="rounded-lg bg-orbit-warning/10 px-3 py-2 text-xs text-orbit-text-secondary">
+          El contrato guardado dice «{savedContract?.work_schedule || 'sin jornada'}», que no es
+          tiempo completo ni medio tiempo. Elige la jornada correcta y guarda.
+        </p>
+      )}
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="space-y-1.5">
+          <span className={labelClass}>Término del contrato</span>
+          <select
+            value={form.contract_type}
+            onChange={(e) => set({ contract_type: e.target.value })}
+            className={PLANTA_SELECT_CLASS}
+            disabled={detailsDisabled}
+          >
+            <option value="">Sin indicar</option>
+            {typeOptions.map((t) => (
+              <option key={t} value={t}>
+                {CONTRACT_TYPE_LABELS[t] ?? t}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1.5">
+          <span className={labelClass}>Modalidad</span>
+          <select
+            value={form.contract_modality}
+            onChange={(e) => set({ contract_modality: e.target.value })}
+            className={PLANTA_SELECT_CLASS}
+            disabled={detailsDisabled}
+          >
+            <option value="">Sin indicar</option>
+            <option value="PRESENCIAL">Presencial</option>
+            <option value="VIRTUAL">Virtual</option>
+          </select>
+        </label>
+        <label className="space-y-1.5">
+          <span className={labelClass}>
+            Fecha de inicio <span className="normal-case tracking-normal">(opcional)</span>
+          </span>
+          <input
+            type="date"
+            value={form.contract_start}
+            max={form.contract_end || undefined}
+            onChange={(e) => set({ contract_start: e.target.value })}
+            className={PLANTA_SELECT_CLASS}
+            disabled={detailsDisabled}
+          />
+        </label>
+        <label className="space-y-1.5">
+          <span className={labelClass}>
+            Fecha de fin <span className="normal-case tracking-normal">(opcional)</span>
+          </span>
+          <input
+            type="date"
+            value={form.contract_end}
+            min={form.contract_start || undefined}
+            onChange={(e) => set({ contract_end: e.target.value })}
+            className={PLANTA_SELECT_CLASS}
+            disabled={detailsDisabled}
+          />
+        </label>
+      </div>
+    </section>
+  );
+}

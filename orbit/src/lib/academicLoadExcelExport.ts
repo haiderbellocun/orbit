@@ -166,7 +166,7 @@ function balanceValues(r: Row) {
 
 function tintByBalance(row: import('exceljs').Row, status: unknown) {
   if (status === 'Sobrecarga') fillRow(row, ALERT_FILL);
-  else if (status === 'Sin jornada definida') fillRow(row, WARN_FILL);
+  else if (status === 'Sin contrato') fillRow(row, WARN_FILL);
 }
 
 export async function downloadAcademicLoadExcel({
@@ -214,7 +214,7 @@ export async function downloadAcademicLoadExcel({
     ['Docentes en sobrecarga', count(teachers, (t) => t.balance_status === 'Sobrecarga')],
     ['Docentes sin disponibilidad', count(teachers, (t) => t.balance_status === 'Sin disponibilidad')],
     ['Docentes con disponibilidad', count(teachers, (t) => t.balance_status === 'Con disponibilidad')],
-    ['Docentes sin jornada definida', count(teachers, (t) => t.balance_status === 'Sin jornada definida')],
+    ['Docentes sin contrato', count(teachers, (t) => t.balance_status === 'Sin contrato')],
     ['Horas sustantivas asignadas', sum(substantive, 'hours')],
     [
       'Docentes sin responsable en Planta',
@@ -258,7 +258,7 @@ export async function downloadAcademicLoadExcel({
     ['Docentes sin carga', 'Docentes activos sin asignaciones en la carga filtrada, con su balance.'],
     ['Por programa', 'Totales por programa y nivel.'],
     ['Por escuela', 'Totales por escuela de la ficha del docente.'],
-    ['Alertas', 'Sobrecarga, sin jornada, sin responsable, sin correo CUN y, en Especializaciones: tope de encuentros, umbral de matrícula, préstamo interescuela y MT con sustantivas.'],
+    ['Alertas', 'Sobrecarga, sin contrato, sin responsable, sin correo CUN y, en Especializaciones: tope de encuentros, umbral de matrícula, préstamo interescuela y MT con sustantivas.'],
   ]) {
     summary.addRow({ k: name, v: desc }).getCell(2).alignment = { wrapText: true };
   }
@@ -515,7 +515,7 @@ export async function downloadAcademicLoadExcel({
     if (!v) continue;
     if (t.balance_status === 'Sobrecarga') v.overload += 1;
     else if (t.balance_status === 'Con disponibilidad') v.available += 1;
-    else if (t.balance_status === 'Sin jornada definida') v.noSchedule += 1;
+    else if (t.balance_status === 'Sin contrato') v.noSchedule += 1;
   }
   const school = wb.addWorksheet('Por escuela');
   school.columns = [
@@ -524,7 +524,7 @@ export async function downloadAcademicLoadExcel({
     ...totColumns,
     { header: 'En sobrecarga', key: 'overload', width: 11 },
     { header: 'Con disponibilidad', key: 'available', width: 12 },
-    { header: 'Sin jornada', key: 'noSchedule', width: 10 },
+    { header: 'Sin contrato', key: 'noSchedule', width: 10 },
   ];
   for (const v of [...bySchool.values()].sort((a, b) => a.area.localeCompare(b.area, 'es') || a.school.localeCompare(b.school, 'es'))) {
     school.addRow({ area: v.area, school: v.school, ...totValues(v.tot), overload: v.overload, available: v.available, noSchedule: v.noSchedule });
@@ -559,8 +559,8 @@ export async function downloadAcademicLoadExcel({
           `Contrato ${t.contract_hours} h − cátedra ${t.catedra_hours} − preparación ${t.preparation_hours} − sustantivas ${t.substantive_hours} = ${t.difference} h`,
           ALERT_FILL);
       }
-      if (t.balance_status === 'Sin jornada definida') {
-        pushAlert('Sin jornada definida', t, hasLoad,
+      if (t.balance_status === 'Sin contrato') {
+        pushAlert('Sin contrato', t, hasLoad,
           `Contrato: ${s(t.contract_type) || '—'} · Jornada: ${s(t.work_schedule) || '—'}. No se puede calcular el balance.`,
           WARN_FILL);
       }

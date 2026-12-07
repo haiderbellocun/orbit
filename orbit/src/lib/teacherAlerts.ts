@@ -64,8 +64,8 @@ export const TEACHER_ALERTS: Record<TeacherAlertKey, AlertMeta> = {
     active: 'border-rose-600 bg-rose-600 text-white',
   },
   no_schedule: {
-    label: 'Sin jornada',
-    description: 'Sin tipo de contrato o jornada (21/42 h): no se puede calcular el balance.',
+    label: 'Sin contrato',
+    description: 'Sin contrato (tiempo completo 42 h o medio tiempo 21 h): no se puede calcular el balance.',
     chip: 'border-amber-300 bg-amber-50 text-amber-800',
     active: 'border-amber-500 bg-amber-500 text-white',
   },

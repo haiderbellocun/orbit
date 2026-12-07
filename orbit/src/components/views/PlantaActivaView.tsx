@@ -60,6 +60,8 @@ import { PlantaSearchResults } from '@/src/components/planta/PlantaSearchResults
 import { indexOrganizationNodes } from '@/src/components/planta/radial/radialModel';
 import {
   PersonManagementDrawer,
+  EMPTY_CONTRACT_FIELDS,
+  contractFormFields,
   type PlantaEditForm,
 } from '@/src/components/planta/PersonManagementDrawer';
 import { AssignCollaboratorModal } from '@/src/components/planta/AssignCollaboratorModal';
@@ -80,6 +82,7 @@ const EMPTY_EDIT_FORM: PlantaEditForm = {
   role_id: '',
   is_active: true,
   create_vacancy: true,
+  ...EMPTY_CONTRACT_FIELDS,
 };
 
 const HIERARCHY_PAGE_SIZE = 5000;
@@ -729,6 +732,7 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
       role_id: person.role_id != null ? String(person.role_id) : '',
       is_active: person.status === 'active',
       create_vacancy: true,
+      ...contractFormFields(person.contract),
     });
     try {
       const detail = await getPlantaPerson(Number(person.id));
@@ -756,6 +760,7 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
         role_id: mapped.role_id != null ? String(mapped.role_id) : '',
         is_active: mapped.status === 'active',
         create_vacancy: true,
+        ...contractFormFields(mapped.contract),
       });
     } catch {
       /* keep list row data */
@@ -873,10 +878,40 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
       setFormError('La identificación es obligatoria');
       return;
     }
-    if (formMode === 'create' && editableAreaIds != null && !editForm.area_id) {
+    if (formMode === 'create' && !editForm.edu_email.trim()) {
+      setFormError('El correo institucional es obligatorio');
+      return;
+    }
+    if (formMode === 'create' && !editForm.area_id) {
       setFormError('El área es obligatoria');
       return;
     }
+    // Áreas administrativas sin escuelas: ahí la escuela no se exige.
+    if (formMode === 'create' && !editForm.school_id && editSchools.length > 0) {
+      setFormError('La escuela es obligatoria');
+      return;
+    }
+    if (formMode === 'create' && !editForm.contract_schedule) {
+      setFormError('Elige el tipo de contrato: tiempo completo o medio tiempo');
+      return;
+    }
+    if (
+      editForm.contract_start &&
+      editForm.contract_end &&
+      editForm.contract_end < editForm.contract_start
+    ) {
+      setFormError('La fecha de fin del contrato no puede ser anterior a la de inicio');
+      return;
+    }
+    const contractPayload = editForm.contract_schedule
+      ? {
+          schedule: editForm.contract_schedule,
+          type: editForm.contract_type || null,
+          modality: editForm.contract_modality || null,
+          start_date: editForm.contract_start || null,
+          end_date: editForm.contract_end || null,
+        }
+      : null;
     setSaving(true);
     try {
       if (formMode === 'create') {
@@ -893,6 +928,7 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
           program_id: editForm.program_id ? Number(editForm.program_id) : null,
           role_id: editForm.role_id ? Number(editForm.role_id) : null,
           is_active: editForm.is_active,
+          contract: contractPayload!,
         });
         closeEdit();
         setSaveNotice('Persona creada correctamente.');
@@ -922,6 +958,7 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
         role_id: editForm.role_id ? Number(editForm.role_id) : null,
         is_active: editForm.is_active,
         ...(becameInactive ? { create_vacancy: editForm.create_vacancy } : {}),
+        ...(editForm.contract_dirty ? { contract: contractPayload } : {}),
       })) as Record<string, unknown>;
 
       const createdVacancyId =

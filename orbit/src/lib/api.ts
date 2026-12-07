@@ -982,6 +982,16 @@ export type UpdatePlantaPersonPayload = {
   is_active?: boolean;
   /** Al inactivar: crear vacante (default true). Ignorado si el rol no aplica. */
   create_vacancy?: boolean;
+  /** Omitido = no tocar; null = quitar contrato. */
+  contract?: PlantaContractPayload | null;
+};
+
+export type PlantaContractPayload = {
+  schedule: 'full_time' | 'half_time';
+  type?: string | null;
+  modality?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
 };
 
 export type CreatePlantaPersonPayload = {
@@ -999,6 +1009,8 @@ export type CreatePlantaPersonPayload = {
   program_id?: number | null;
   role_id?: number | null;
   is_active?: boolean;
+  /** Obligatorio al crear: al menos la jornada. */
+  contract: PlantaContractPayload;
 };
 
 export async function getPlantaActiva(

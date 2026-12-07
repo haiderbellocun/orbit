@@ -12,6 +12,7 @@ import {
   type PlantaActivaGrant,
 } from "../lib/plantaActivaAccess";
 import {
+  isDocenteRole,
   isLiteOrDocenteRole,
   shouldSkipVacancyOnInactivation,
   sqlExcludeLiteAndDocenteRoles,
@@ -58,6 +59,7 @@ import {
 } from "../sql/personActive";
 import { normalizeSecondInCommandScopes } from "../lib/secondInCommand";
 import { attachStoredPhoto, ensurePersonPhotoTable } from "../lib/personPhotoStore";
+import { parseContractBody, resolveContractTypeId } from "../lib/personContract";
 
 const router = Router();
 
@@ -132,7 +134,17 @@ const PLANTA_PERSON_SELECT = `
          p.manager_id,
          mgr.full_name AS manager_name,
          COALESCE(mgr_r.name, '') AS manager_role_name,
-         mgr.document AS manager_document`;
+         mgr.document AS manager_document,
+         p.contract_type_id,
+         NULLIF(TRIM(ct.name), '') AS contract_type,
+         NULLIF(TRIM(ct.work_schedule), '') AS contract_work_schedule,
+         NULLIF(TRIM(ct.modality), '') AS contract_modality,
+         to_char(ct.start_date, 'YYYY-MM-DD') AS contract_start_date,
+         to_char(ct.end_date, 'YYYY-MM-DD') AS contract_end_date,
+         CASE
+           WHEN ct.work_schedule ~* 'medio|media|1/2' THEN 'half_time'
+           WHEN ct.work_schedule ~* 'completo|full' THEN 'full_time'
+         END AS contract_schedule`;
 
 /*
  * Foto de perfil: la mantiene Organigrama (Google al iniciar sesión, o subida
@@ -198,7 +210,8 @@ function plantaPersonJoins(prefix: string): string {
        LEFT JOIN ${prefix}program pr ON pr.id = p.program_id
        LEFT JOIN ${prefix}area a ON a.id = COALESCE(p.area_id, s.area_id)
        LEFT JOIN ${prefix}person mgr ON mgr.id = p.manager_id
-       LEFT JOIN ${prefix}role mgr_r ON mgr_r.id = mgr.role_id`;
+       LEFT JOIN ${prefix}role mgr_r ON mgr_r.id = mgr.role_id
+       LEFT JOIN ${prefix}contract_type ct ON ct.id = p.contract_type_id`;
 }
 
 async function loadDirectReports(
@@ -783,6 +796,20 @@ router.post("/planta-activa", async (req: Request, res: Response) => {
     }
     const cvUrl = cvUrlParsed.value;
 
+    // Al crear, el contrato (al menos la jornada) es obligatorio.
+    const contractParsed = parseContractBody(b);
+    if (!contractParsed.ok) {
+      res.status(400).json({ error: contractParsed.error });
+      return;
+    }
+    if (!contractParsed.provided || contractParsed.value == null) {
+      res.status(400).json({
+        error: "El tipo de contrato es obligatorio: tiempo completo o medio tiempo",
+      });
+      return;
+    }
+    const contractInput = contractParsed.value;
+
     let areaId = parsePositiveInt(b.area_id ?? b.areaId);
     let schoolId = parsePositiveInt(b.school_id ?? b.schoolId);
     let programId = parsePositiveInt(b.program_id ?? b.programId);
@@ -846,15 +873,20 @@ router.post("/planta-activa", async (req: Request, res: Response) => {
       return;
     }
 
+    let newRoleIsDocente = false;
     if (roleId != null) {
       const roleOk = await pool.query(
-        `SELECT id FROM ${prefix}role WHERE id = $1`,
+        `SELECT id, name, code FROM ${prefix}role WHERE id = $1`,
         [roleId]
       );
       if (roleOk.rows.length === 0) {
         res.status(400).json({ error: "role_id no encontrado" });
         return;
       }
+      newRoleIsDocente = isDocenteRole({
+        roleName: roleOk.rows[0].name,
+        roleCode: roleOk.rows[0].code,
+      });
       if (
         !(await rejectLiteOrDocenteRoleAssignment(
           plantaGrant,
@@ -919,17 +951,45 @@ router.post("/planta-activa", async (req: Request, res: Response) => {
       if (schoolId == null && progSchool != null) schoolId = progSchool;
     }
 
+    // Obligatorios al crear: correo institucional, área y escuela (esta solo
+    // si el área tiene escuelas; hay áreas administrativas sin ninguna).
+    if (!eduEmail) {
+      res.status(400).json({ error: "El correo institucional es obligatorio" });
+      return;
+    }
+    if (areaId == null) {
+      res.status(400).json({ error: "El área es obligatoria" });
+      return;
+    }
+    if (schoolId == null) {
+      const areaSchools = await pool.query(
+        `SELECT 1 FROM ${prefix}school WHERE area_id = $1 LIMIT 1`,
+        [areaId]
+      );
+      if (areaSchools.rows.length > 0) {
+        res.status(400).json({ error: "La escuela es obligatoria para esta área" });
+        return;
+      }
+    }
+
+    const contractTypeId = await resolveContractTypeId(
+      pool,
+      prefix,
+      contractInput,
+      newRoleIsDocente
+    );
+
     const inserted = await pool.query(
       `INSERT INTO ${prefix}person (
          full_name, document, type_document,
          email, edu_email, phone, address,
          area_id, school_id, program_id, role_id,
-         is_active, cv_url, created_at, updated_at
+         is_active, cv_url, contract_type_id, created_at, updated_at
        ) VALUES (
          $1, $2, $3,
          $4, $5, $6, $7,
          $8, $9, $10, $11,
-         $12, $13, NOW(), NOW()
+         $12, $13, $14, NOW(), NOW()
        )
        RETURNING id`,
       [
@@ -946,6 +1006,7 @@ router.post("/planta-activa", async (req: Request, res: Response) => {
         roleId,
         isActive,
         cvUrl,
+        contractTypeId,
       ]
     );
 
@@ -1401,8 +1462,44 @@ router.patch("/planta-activa/:id", async (req: Request, res: Response) => {
         typeof b.is_active === "boolean"
           ? b.is_active
           : parseBoolFlag(b.is_active);
-      sets.push(`is_active = $${i}`);
+      sets.push(`is_active = ${i}`);
       values.push(nextIsActive);
+      i++;
+    }
+
+    // Contrato: null lo quita (Sin contrato); un objeto apunta a la plantilla
+    // exacta (se crea si no existe). Nunca se edita una plantilla compartida.
+    const contractParsed = parseContractBody(b);
+    if (!contractParsed.ok) {
+      res.status(400).json({ error: contractParsed.error });
+      return;
+    }
+    if (contractParsed.provided) {
+      let contractTypeId: number | null = null;
+      if (contractParsed.value != null) {
+        const roleKey = ["role_id", "roleId"].find((k) => k in b);
+        const effectiveRoleId =
+          roleKey != null ? parsePositiveInt(b[roleKey]) : current.role_id;
+        let roleIsDocente = false;
+        if (effectiveRoleId != null) {
+          const roleRow = await pool.query(
+            `SELECT name, code FROM ${prefix}role WHERE id = $1`,
+            [effectiveRoleId]
+          );
+          roleIsDocente = isDocenteRole({
+            roleName: roleRow.rows[0]?.name,
+            roleCode: roleRow.rows[0]?.code,
+          });
+        }
+        contractTypeId = await resolveContractTypeId(
+          pool,
+          prefix,
+          contractParsed.value,
+          roleIsDocente
+        );
+      }
+      sets.push(`contract_type_id = ${i}`);
+      values.push(contractTypeId);
       i++;
     }
 
