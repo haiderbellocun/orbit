@@ -1461,6 +1461,56 @@ export async function getAcademicLoad(params?: {
   return handleJson(response);
 }
 
+export type TeacherAlertDetail = {
+  person: {
+    id: number;
+    name: string;
+    document: string | null;
+    edu_email: string | null;
+    contract_type: string | null;
+    work_schedule: string | null;
+    area: string | null;
+    school: string | null;
+    is_active: boolean;
+    responsible: { id: number; name: string } | null;
+    in_org_chart: boolean | null;
+  };
+  period: string | null;
+  info: import("@/src/lib/teacherAlerts").TeacherAlertInfo | null;
+  assignments: {
+    id: number;
+    period: string | null;
+    subject_code: string | null;
+    subject_name: string | null;
+    group_code: string | null;
+    program: string | null;
+    modality: string | null;
+    start_date: string | null;
+    end_date: string | null;
+    is_specialization: boolean;
+    is_virtual: boolean;
+    counts_this_week: boolean;
+    enrolled: number;
+    credits: number | null;
+    enrollment_factor: number | null;
+    load_hours: number;
+    near_threshold: boolean;
+  }[];
+  preparation: { registered: boolean; hours: number | null; updated_at: string | null };
+  substantive: { category: string; hours: number }[];
+};
+
+/** Detalle completo de las alertas de un docente (panel de Carga Académica). */
+export async function getTeacherAlertDetail(
+  personId: string | number,
+  period?: string
+): Promise<TeacherAlertDetail> {
+  const url = new URL(`${BASE_URL}/academic-load/teacher-alerts/${encodeURIComponent(String(personId))}`);
+  if (period) url.searchParams.set("period", period);
+  const response = await authFetch(url.toString(), { headers: jsonHeaders });
+  return handleJson(response) as Promise<TeacherAlertDetail>;
+}
+
 export async function getAcademicLoadSummary(): Promise<unknown> {
   const response = await authFetch(`${BASE_URL}/academic-load/summary`, {
     headers: jsonHeaders,

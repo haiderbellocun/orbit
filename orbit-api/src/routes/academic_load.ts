@@ -19,6 +19,8 @@ import {
   sqlAssignmentLoadJoins,
   sqlAssignmentStudents,
   sqlCountsInWeeklyLoad,
+  sqlGroupIsVirtual,
+  sqlIsNearEnrollmentThreshold,
   sqlIsSpecialization,
   sqlSpecializationFactor,
   weeklyContractHoursFromLabels,
@@ -1037,6 +1039,150 @@ router.get("/academic-load/teacher/:document", async (req: Request, res: Respons
     res.json(result.rows);
   } catch (err) {
     console.error(err);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+/**
+ * Detalle de las alertas de un docente: todo lo que hace falta para explicar
+ * cada etiqueta (balance, asignaciones con su cálculo, preparación,
+ * sustantivas, responsable). Las alertas salen de computeTeacherAlerts, así
+ * que el detalle siempre coincide con las etiquetas de la lista.
+ */
+router.get("/academic-load/teacher-alerts/:personId", async (req: Request, res: Response) => {
+  try {
+    const personId = Number(req.params.personId);
+    if (!Number.isSafeInteger(personId) || personId <= 0) {
+      res.status(400).json({ error: "Docente inválido" });
+      return;
+    }
+    const period = typeof req.query.period === "string" && req.query.period.trim() ? req.query.period.trim() : null;
+
+    // Mismo alcance que la lista: el docente debe ser visible para quien consulta.
+    const scope = await personScopeSql(req, 2);
+    const access = await pool.query(
+      `SELECT 1
+         FROM person p
+         LEFT JOIN academic_workload.academic_load al ON al.person_id = p.id
+         LEFT JOIN program pr ON pr.id = al.program_id
+        WHERE p.id = $1${scope.sql}
+        LIMIT 1`,
+      [personId, ...scope.params]
+    );
+    if (access.rows.length === 0) {
+      res.status(404).json({ error: "Docente no encontrado" });
+      return;
+    }
+
+    const [personR, loadR, prepR, substantiveR, alerts, responsibleIndex] = await Promise.all([
+      pool.query(
+        `SELECT p.id, p.full_name AS name, p.document, NULLIF(TRIM(p.edu_email), '') AS edu_email,
+                ct.name AS contract_type, ct.work_schedule,
+                a.name AS area, s.name AS school, ${sqlPersonIsActive("p")} AS is_active
+           FROM person p
+           LEFT JOIN contract_type ct ON ct.id = p.contract_type_id
+           LEFT JOIN area a ON a.id = p.area_id
+           LEFT JOIN school s ON s.id = p.school_id
+          WHERE p.id = $1`,
+        [personId]
+      ),
+      pool.query(
+        `SELECT al.id, al.period_code AS period, al.subject_code, al.group_code,
+                COALESCE(al.program_name, pr.name) AS program,
+                subj.name AS subject_name,
+                subj.credits_quantity AS credits,
+                cg.modality,
+                cg.start_date, cg.end_date,
+                ${sqlIsSpecialization("al")} AS is_specialization,
+                ${sqlGroupIsVirtual("cg")} AS is_virtual,
+                ${sqlCountsInWeeklyLoad("al", "cg")} AS counts_this_week,
+                ${sqlAssignmentStudents("al", "cg")} AS enrolled,
+                (CASE WHEN ${sqlIsSpecialization("al")} THEN ${sqlSpecializationFactor("al", "cg")} END)::int AS enrollment_factor,
+                ${sqlAssignmentLoadHours("al", "subj", "cg")} AS load_hours,
+                (${sqlIsSpecialization("al")} AND ${sqlIsNearEnrollmentThreshold(sqlAssignmentStudents("al", "cg"))}) AS near_threshold
+           FROM academic_workload.academic_load al
+           LEFT JOIN program pr ON pr.id = al.program_id
+           ${sqlAssignmentLoadJoins("al", "subj", "cg")}
+          WHERE al.person_id = $1 AND ${sqlPeriodIsCurrent("al")}${period ? " AND al.period_code = $2" : ""}
+          ORDER BY is_specialization, al.period_code DESC, subj.name ASC`,
+        period ? [personId, period] : [personId]
+      ),
+      pool.query(
+        `SELECT class_preparation_hours AS hours, updated_at
+           FROM academic_workload.class_preparation
+          WHERE person_id = $1
+          ORDER BY updated_at DESC NULLS LAST, id DESC
+          LIMIT 1`,
+        [personId]
+      ),
+      pool.query(
+        `SELECT COALESCE(cat.name, $2) AS category, a.hours_quantity AS hours
+           FROM substantive_hours.assignment a
+           LEFT JOIN substantive_hours.category cat ON cat.id = a.category_id
+          WHERE a.person_id = $1
+          ORDER BY a.hours_quantity DESC, cat.name ASC`,
+        [personId, PLACEHOLDER_SUBSTANTIVE_CATEGORY]
+      ),
+      computeTeacherAlerts([personId], period),
+      loadResponsibleIndex().catch(() => null),
+    ]);
+
+    const person = personR.rows[0];
+    if (!person) {
+      res.status(404).json({ error: "Docente no encontrado" });
+      return;
+    }
+
+    let responsible: { id: number; name: string } | null = null;
+    const parentId = responsibleIndex?.parentOf.get(personId);
+    if (parentId != null) {
+      const r = await pool.query(`SELECT full_name FROM person WHERE id = $1`, [parentId]);
+      if (r.rows[0]) responsible = { id: parentId, name: String(r.rows[0].full_name ?? "") };
+    }
+
+    const num = (v: unknown) => (v == null ? null : Number(v));
+    res.json({
+      person: {
+        id: personId,
+        name: person.name,
+        document: person.document,
+        edu_email: person.edu_email,
+        contract_type: person.contract_type,
+        work_schedule: person.work_schedule,
+        area: person.area,
+        school: person.school,
+        is_active: person.is_active === true,
+        responsible,
+        in_org_chart: responsibleIndex ? responsibleIndex.reachable.has(personId) : null,
+      },
+      period,
+      info: alerts.get(personId) ?? null,
+      assignments: loadR.rows.map((r) => ({
+        id: Number(r.id),
+        period: r.period,
+        subject_code: r.subject_code,
+        subject_name: r.subject_name,
+        group_code: r.group_code,
+        program: r.program,
+        modality: r.modality,
+        start_date: r.start_date,
+        end_date: r.end_date,
+        is_specialization: r.is_specialization === true,
+        is_virtual: r.is_virtual === true,
+        counts_this_week: r.counts_this_week === true,
+        enrolled: num(r.enrolled) ?? 0,
+        credits: num(r.credits),
+        enrollment_factor: num(r.enrollment_factor),
+        load_hours: num(r.load_hours) ?? 0,
+        near_threshold: r.near_threshold === true,
+      })),
+      preparation: prepR.rows[0]
+        ? { registered: true, hours: Number(prepR.rows[0].hours), updated_at: prepR.rows[0].updated_at }
+        : { registered: false, hours: null, updated_at: null },
+      substantive: substantiveR.rows.map((r) => ({ category: String(r.category), hours: Number(r.hours) || 0 })),
+    });
+  } catch (err) {
+    console.error("GET /academic-load/teacher-alerts/:personId failed:", err);
     res.status(500).json({ error: "Internal server error" });
   }
 });

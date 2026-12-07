@@ -779,6 +779,8 @@ export const SubstantiveHoursView: React.FC<SubstantiveHoursViewProps> = ({
                       info={row.alerts}
                       hide={['no_edu_email']}
                       className="mt-1.5"
+                      personId={row.id}
+                      personName={row.name}
                     />
                   </td>
                   <td className="px-5 py-4 hidden md:table-cell text-orbit-text-secondary">

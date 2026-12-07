@@ -21,7 +21,7 @@ import type {
   TeacherAlertInfo,
   TeacherAlertKey,
 } from '@/src/lib/teacherAlerts';
-import { TeacherAlertChips, TeacherAlertsPanel } from '@/src/components/alerts/TeacherAlerts';
+import { TeacherAlertChips, TeacherAlertsPanel, TeacherDetailsButton } from '@/src/components/alerts/TeacherAlerts';
 
 interface AcademicLoadRow {
   id: string;
@@ -815,7 +815,7 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
             </div>
           </div>
           <div className="glass-panel overflow-x-auto relative z-10">
-            <table className="w-full text-left text-sm min-w-[1240px]">
+            <table className="w-full text-left text-sm min-w-[1340px]">
               <thead>
                 <tr className="border-b border-orbit-border text-[10px] font-bold uppercase tracking-widest text-orbit-muted">
                   <th className="py-4 px-4">Docente</th>
@@ -828,6 +828,9 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
                   <th className="py-4 px-4">Modalidad</th>
                   <th className="py-4 px-4">Bloque</th>
                   <th className="py-4 px-4">Periodo</th>
+                  <th className="py-4 px-4">
+                    <span className="sr-only">Detalles</span>
+                  </th>
                 </tr>
               </thead>
               {teacherGroups.map((g) => {
@@ -885,6 +888,9 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
                               info={teacherAlerts[g.personId]}
                               hide={['no_responsible']}
                               className="mt-1.5"
+                              personId={g.personId}
+                              personName={g.name}
+                              period={applied.period || undefined}
                             />
                           </div>
                         </div>
@@ -946,6 +952,13 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
                       </td>
                       <td className="py-3.5 px-4 text-orbit-text-secondary" title={periods.title}>
                         {periods.text}
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <TeacherDetailsButton
+                          personId={g.personId}
+                          personName={g.name}
+                          period={applied.period || undefined}
+                        />
                       </td>
                     </tr>
                     {/* Detalle: cada asignación, como antes. */}
@@ -1009,6 +1022,7 @@ export const AcademicLoadView: React.FC<AcademicLoadViewProps> = ({
                     </td>
                     <td className="py-3 px-4 text-orbit-text-secondary">{r.block}</td>
                     <td className="py-3 px-4 text-orbit-text-secondary">{r.period}</td>
+                    <td className="py-3 px-4" />
                   </tr>
                     ))}
                   </tbody>
