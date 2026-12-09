@@ -277,16 +277,8 @@ export function orbitCapabilityByPathMiddleware(
     return;
   }
 
-  // Los catálogos de Gestión (roles, áreas, programas) se pueden leer,
-  // pero un LITE no los modifica.
-  if (
-    (path.startsWith("/roles") || path.startsWith("/managed-catalog")) &&
-    req.method !== "GET" &&
-    u.orbitAccess === "lite"
-  ) {
-    res.status(403).json({ error: "No tienes permiso para este recurso" });
-    return;
-  }
+  // Gestión (roles, áreas, programas): abierta a todo usuario autenticado,
+  // LITE incluido (lectura y escritura).
 
   // Selector de personas en Novedades (GET /personal).
   if (path.startsWith("/personal")) {

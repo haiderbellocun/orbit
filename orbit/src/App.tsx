@@ -75,11 +75,9 @@ function AppShell({
   const tutorial = useTutorialOptional();
   const sidebarNavItems = useMemo(
     () =>
-      filterNavItems(NAV_ITEMS, capabilities).filter(
-        // LITE: solo los paneles de su equipo (el catálogo de roles no aplica).
-        (item) => !(orbitAccess === "lite" && item.id === "roles")
-      ),
-    [capabilities, orbitAccess]
+      // Gestión (roles, áreas, programas) es visible para todos, LITE incluido.
+      filterNavItems(NAV_ITEMS, capabilities),
+    [capabilities]
   );
   const canVacancies = canManageVacancies(capabilities);
 
