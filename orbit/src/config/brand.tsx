@@ -10,7 +10,7 @@ import {
   BuildingOffice2Icon,
   ClockIcon,
   CircleStackIcon,
-  UserGroupIcon,
+  Squares2X2Icon,
 } from '@heroicons/react/24/solid';
 import { BrandConfig } from '../types';
 
@@ -62,5 +62,5 @@ export const APP_ICONS = {
   'substantive-hours': ClockIcon,
   'planta-activa': BuildingOffice2Icon,
   'information-management': CircleStackIcon,
-  roles: UserGroupIcon,
+  roles: Squares2X2Icon,
 };

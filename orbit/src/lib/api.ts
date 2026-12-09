@@ -1175,6 +1175,54 @@ export async function updateManagedRoleStatus(id: number, isActive: boolean): Pr
   return handleJson(response);
 }
 
+export type ManagedArea = {
+  id: number;
+  code: string | null;
+  name: string;
+  is_active: boolean;
+  school_count: number;
+  assigned_count: number;
+};
+
+export type ManagedProgram = {
+  id: number;
+  code: string | null;
+  name: string;
+  school_id: number | null;
+  school_name: string | null;
+  is_active: boolean;
+  /** Derivado de la escuela: la escuela ESPECIALIZACIONES es posgrado. */
+  kind: ProgramKind;
+  assigned_count: number;
+};
+
+export type ProgramKind = "pregrado" | "especializacion";
+
+async function managedCatalogRequest<T>(path: string, init?: { method: "POST" | "PATCH"; body: unknown }): Promise<T> {
+  const response = await authFetch(`${BASE_URL}/managed-catalog/${path}`, {
+    headers: jsonHeaders,
+    cache: "no-store",
+    ...(init ? { method: init.method, body: JSON.stringify(init.body) } : {}),
+  });
+  return handleJson(response);
+}
+
+export const getManagedAreas = () => managedCatalogRequest<ManagedArea[]>("areas");
+export const createManagedArea = (input: { name: string; code: string }) =>
+  managedCatalogRequest<ManagedArea>("areas", { method: "POST", body: input });
+export const updateManagedArea = (id: number, input: { name: string; code: string }) =>
+  managedCatalogRequest<ManagedArea>(`areas/${id}`, { method: "PATCH", body: input });
+export const updateManagedAreaStatus = (id: number, isActive: boolean) =>
+  managedCatalogRequest<ManagedArea>(`areas/${id}/status`, { method: "PATCH", body: { is_active: isActive } });
+
+export const getManagedPrograms = () => managedCatalogRequest<ManagedProgram[]>("programs");
+export const createManagedProgram = (input: { name: string; code: string; school_id: number }) =>
+  managedCatalogRequest<ManagedProgram>("programs", { method: "POST", body: input });
+export const updateManagedProgram = (id: number, input: { name: string; code: string; school_id: number }) =>
+  managedCatalogRequest<ManagedProgram>(`programs/${id}`, { method: "PATCH", body: input });
+export const updateManagedProgramStatus = (id: number, isActive: boolean) =>
+  managedCatalogRequest<ManagedProgram>(`programs/${id}/status`, { method: "PATCH", body: { is_active: isActive } });
+
 export async function getCatalogAreas(opts?: {
   includeRetired?: boolean;
 }): Promise<CatalogArea[]> {

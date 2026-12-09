@@ -277,8 +277,13 @@ export function orbitCapabilityByPathMiddleware(
     return;
   }
 
-  // El catálogo de roles se puede leer, pero un LITE no lo modifica.
-  if (path.startsWith("/roles") && req.method !== "GET" && u.orbitAccess === "lite") {
+  // Los catálogos de Gestión (roles, áreas, programas) se pueden leer,
+  // pero un LITE no los modifica.
+  if (
+    (path.startsWith("/roles") || path.startsWith("/managed-catalog")) &&
+    req.method !== "GET" &&
+    u.orbitAccess === "lite"
+  ) {
     res.status(403).json({ error: "No tienes permiso para este recurso" });
     return;
   }
