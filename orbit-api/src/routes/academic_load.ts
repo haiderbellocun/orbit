@@ -2,6 +2,7 @@ import { Router, Request, Response } from "express";
 import { sqlPeriodIsCurrent } from "../sql/currentPeriods";
 import { pool } from "../db/connection";
 import { sqlPersonIsActive } from "../sql/personActive";
+import { isLiteTeachingRole } from "../lib/orbitRoles";
 import { schoolScopeFromRequest } from "../middleware/orbitAuth";
 import { loadResponsibleIndex } from "../lib/orgResponsible";
 import { teamPersonIds } from "../lib/liteScope";
@@ -814,7 +815,12 @@ router.get("/academic-load/export", async (req: Request, res: Response) => {
       substantiveBy.set(id, (substantiveBy.get(id) ?? 0) + (Number(r.hours_quantity) || 0));
     }
 
-    const balanceOf = (personId: number, contractType: unknown, workSchedule: unknown) => {
+    const balanceOf = (
+      personId: number,
+      contractType: unknown,
+      workSchedule: unknown,
+      roleName: unknown
+    ) => {
       const contractHours = weeklyContractHoursFromLabels(
         workSchedule == null ? null : String(workSchedule),
         contractType == null ? null : String(contractType)
@@ -841,7 +847,9 @@ router.get("/academic-load/export", async (req: Request, res: Response) => {
         difference,
         balance_status:
           difference == null
-            ? "Sin contrato"
+            ? isLiteTeachingRole(roleName == null ? null : String(roleName))
+              ? "LITE"
+              : "Sin contrato"
             : difference > 0
               ? "Con disponibilidad"
               : difference === 0
@@ -895,7 +903,7 @@ router.get("/academic-load/export", async (req: Request, res: Response) => {
         responsible_name: resp.name,
         responsible_document: resp.document,
         responsible_role: resp.role,
-        ...balanceOf(id, a.base.contract_type, a.base.work_schedule),
+        ...balanceOf(id, a.base.contract_type, a.base.work_schedule, a.base.role_name),
         assignments: a.assignments,
         groups: a.groups.size,
         subjects: a.subjects.size,
@@ -915,7 +923,7 @@ router.get("/academic-load/export", async (req: Request, res: Response) => {
         responsible_name: resp.name,
         responsible_document: resp.document,
         responsible_role: resp.role,
-        ...balanceOf(id, r.contract_type, r.work_schedule),
+        ...balanceOf(id, r.contract_type, r.work_schedule, r.role_name),
       };
     });
 

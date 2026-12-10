@@ -215,6 +215,7 @@ export async function downloadAcademicLoadExcel({
     ['Docentes sin disponibilidad', count(teachers, (t) => t.balance_status === 'Sin disponibilidad')],
     ['Docentes con disponibilidad', count(teachers, (t) => t.balance_status === 'Con disponibilidad')],
     ['Docentes sin contrato', count(teachers, (t) => t.balance_status === 'Sin contrato')],
+    ['LITEs que dictan clase', count(teachers, (t) => t.balance_status === 'LITE')],
     ['Horas sustantivas asignadas', sum(substantive, 'hours')],
     [
       'Docentes sin responsable en Planta',
@@ -563,6 +564,9 @@ export async function downloadAcademicLoadExcel({
         pushAlert('Sin contrato', t, hasLoad,
           `Contrato: ${s(t.contract_type) || '—'} · Jornada: ${s(t.work_schedule) || '—'}. No se puede calcular el balance.`,
           WARN_FILL);
+      }
+      if (t.balance_status === 'LITE') {
+        pushAlert('LITE', t, hasLoad, 'Dicta clase, pero es LITE: no tiene contrato docente y no se le calcula balance.');
       }
       if (t.responsible_status === 'Sin responsable') {
         pushAlert('Sin responsable en Planta', t, hasLoad, 'No está ubicado en el organigrama de Planta Activa.');
