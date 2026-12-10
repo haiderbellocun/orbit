@@ -4,6 +4,21 @@
 
 export type { OrbitAccess } from "./orbitCapabilities";
 
+/**
+ * LITE que dicta clase: rol "LITE" o los líderes de innovación de
+ * Especializaciones ("LIDER DE INNOVACION …", "LIDER • ESPECIALIZACION …").
+ * No llevan contrato docente: en Carga académica se marcan "LITE", no "Sin contrato".
+ */
+export function isLiteTeachingRole(roleName: string | null | undefined): boolean {
+  const n = (roleName ?? "")
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/\s+/g, " ");
+  return n === "LITE" || /^LIDER\b.*\b(INNOVACION|ESPECIALIZACION)\b/.test(n);
+}
+
 export function getLiteRoleId(): number {
   const n = Number.parseInt(process.env.ORBIT_LITE_ROLE_ID ?? "9", 10);
   return Number.isFinite(n) ? n : 9;

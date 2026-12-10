@@ -11,6 +11,8 @@ export const TEACHER_ALERT_KEYS = [
   'enrollment_threshold',
   'interschool_loan',
   'mt_substantive',
+  // Informativa: LITE que dicta clase (sin contrato docente, no lleva balance).
+  'lite_teaching',
 ] as const;
 
 /** Alertas que solo aplican a docentes con carga en Especializaciones. */
@@ -104,6 +106,12 @@ export const TEACHER_ALERTS: Record<TeacherAlertKey, AlertMeta> = {
     description: 'Dicta en Especializaciones siendo de otra área, o tiene carga en pregrado y especializaciones. El balance consolida ambas.',
     chip: 'border-teal-300 bg-teal-50 text-teal-800',
     active: 'border-teal-600 bg-teal-600 text-white',
+  },
+  lite_teaching: {
+    label: 'LITE',
+    description: 'Dicta clase, pero es LITE: no tiene contrato docente y no se le calcula balance.',
+    chip: 'border-indigo-300 bg-indigo-50 text-indigo-800',
+    active: 'border-indigo-600 bg-indigo-600 text-white',
   },
   mt_substantive: {
     label: 'MT con sustantivas',

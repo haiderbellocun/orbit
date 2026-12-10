@@ -14,6 +14,7 @@
 import { pool } from "../db/connection";
 import { sqlPeriodIsCurrent } from "../sql/currentPeriods";
 import { loadResponsibleIndex } from "./orgResponsible";
+import { isLiteTeachingRole } from "./orbitRoles";
 import {
   SPECIALIZATION_ENCOUNTER_CREDITS_MAX,
   defaultPreparationHours,
@@ -39,6 +40,8 @@ export const TEACHER_ALERT_KEYS = [
   "enrollment_threshold",
   "interschool_loan",
   "mt_substantive",
+  // Informativa: LITE que dicta clase (sin contrato docente, no lleva balance).
+  "lite_teaching",
 ] as const;
 
 export type TeacherAlertKey = (typeof TEACHER_ALERT_KEYS)[number];
@@ -90,9 +93,10 @@ export async function computeTeacherAlerts(
   const [peopleR, prepR, catedraR, substantiveR, responsibleIndex] = await Promise.all([
     pool.query(
       `SELECT p.id, NULLIF(TRIM(p.edu_email), '') AS edu_email, ct.name AS contract_type, ct.work_schedule,
-              a.name AS area_name
+              a.name AS area_name, r.name AS role_name
        FROM person p
        LEFT JOIN contract_type ct ON ct.id = p.contract_type_id
+       LEFT JOIN role r ON r.id = p.role_id
        LEFT JOIN area a ON a.id = p.area_id
        WHERE p.id = ANY($1::bigint[])`,
       [ids]
@@ -168,7 +172,10 @@ export async function computeTeacherAlerts(
 
     const alerts: TeacherAlertKey[] = [];
     if (difference != null && difference < 0) alerts.push("overload");
-    if (contractHours == null) alerts.push("no_schedule");
+    // LITE: dicta clase pero no tiene contrato docente → "LITE", nunca "Sin contrato".
+    const isLite = isLiteTeachingRole(row.role_name);
+    if (isLite) alerts.push("lite_teaching");
+    else if (contractHours == null) alerts.push("no_schedule");
     if (responsibleIndex && !responsibleIndex.reachable.has(id)) alerts.push("no_responsible");
     if (!row.edu_email) alerts.push("no_edu_email");
     if (virtualMax != null && virtual > virtualMax) alerts.push("virtual_students_over");

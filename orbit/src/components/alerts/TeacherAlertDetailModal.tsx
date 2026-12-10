@@ -201,6 +201,19 @@ function buildExplanations(d: TeacherAlertDetail): Explanation[] {
           actions: ['Registrar el contrato en Planta Activa (Gestionar persona → Contrato).'],
         });
         break;
+      case 'lite_teaching':
+        out.push({
+          key,
+          what: (
+            <>
+              <b>Dicta clase, pero es LITE.</b> Los LITE no tienen contrato docente, así que no se calcula su balance
+              (horas de contrato − cátedra − preparación − sustantivas).
+            </>
+          ),
+          rule: 'La carga de un LITE se muestra para que se vea, pero no cuenta como docente sin contrato.',
+          actions: ['Si debe dictar como docente, que Operaciones lo incluya en la Base Docente con su contrato.'],
+        });
+        break;
       case 'no_responsible':
         out.push({
           key,
