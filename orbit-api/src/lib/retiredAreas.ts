@@ -48,14 +48,49 @@ export function isOrbitDev(email: string | null | undefined): boolean {
 }
 
 /**
+ * Además del equipo de desarrollo, quienes ven las vistas históricas de Planta
+ * Activa (áreas retiradas y planta por semestre).
+ * Override: ORBIT_PLANTA_HISTORY_EMAILS=a@cun.edu.co,b@cun.edu.co
+ */
+const DEFAULT_PLANTA_HISTORY_EMAILS = [
+  "iron_fuentes@cun.edu.co",
+  "raul_valencia@cun.edu.co",
+  // Analistas de planta (grant nivel Sara)
+  "sara_murillofo@cun.edu.co",
+  "lorena_gomez@cun.edu.co",
+  "maria_ballen@cun.edu.co",
+  "cindy_russi@cun.edu.co",
+] as const;
+
+export function getPlantaHistoryEmails(): string[] {
+  const raw = (process.env.ORBIT_PLANTA_HISTORY_EMAILS ?? "").trim();
+  if (!raw) return [...DEFAULT_PLANTA_HISTORY_EMAILS];
+  return [
+    ...new Set(
+      raw
+        .split(/[,;\s]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => s.length > 0)
+    ),
+  ];
+}
+
+/** Devs + allowlist: ven las vistas históricas de Planta Activa. */
+export function canViewPlantaHistory(email: string | null | undefined): boolean {
+  if (isOrbitDev(email)) return true;
+  const norm = (email ?? "").trim().toLowerCase();
+  return norm.length > 0 && getPlantaHistoryEmails().includes(norm);
+}
+
+/**
  * Áreas a ocultar en un listado. Por defecto se ocultan a todos (vista
- * actual); solo un dev que pide la vista histórica (`includeRetired`) las ve.
+ * actual); solo quien puede ver el histórico y lo pide (`includeRetired`) las ve.
  */
 export function hiddenAreaIdsFor(
   email: string | null | undefined,
   opts?: { includeRetired?: boolean }
 ): number[] {
-  if (opts?.includeRetired === true && isOrbitDev(email)) return [];
+  if (opts?.includeRetired === true && canViewPlantaHistory(email)) return [];
   return getRetiredAreaIds();
 }
 
@@ -69,14 +104,14 @@ export function wantsRetiredAreas(value: unknown): boolean {
 
 /**
  * Acceso a la ficha / edición de una persona de un área retirada.
- * Los devs siempre pueden (la abren desde la vista histórica).
+ * Devs y allowlist histórica siempre pueden (la abren desde la vista histórica).
  */
 export function isAreaHiddenFor(
   email: string | null | undefined,
   areaId: number | null | undefined
 ): boolean {
   if (areaId == null || !Number.isFinite(areaId)) return false;
-  if (isOrbitDev(email)) return false;
+  if (canViewPlantaHistory(email)) return false;
   return getRetiredAreaIds().includes(Number(areaId));
 }
 

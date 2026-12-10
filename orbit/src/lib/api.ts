@@ -364,6 +364,40 @@ export function isStoredUserOrbitDev(): boolean {
   );
 }
 
+/** Espejo de ORBIT_PLANTA_HISTORY_EMAILS del API (sesiones previas sin el flag). */
+const DEFAULT_PLANTA_HISTORY_EMAILS = [
+  "iron_fuentes@cun.edu.co",
+  "raul_valencia@cun.edu.co",
+  "sara_murillofo@cun.edu.co",
+  "lorena_gomez@cun.edu.co",
+  "maria_ballen@cun.edu.co",
+  "cindy_russi@cun.edu.co",
+] as const;
+
+/**
+ * Vistas históricas de Planta Activa (áreas retiradas y planta por semestre):
+ * equipo de desarrollo + Iron, Raúl y las analistas de planta.
+ */
+export function isStoredUserPlantaHistoryViewer(): boolean {
+  if (typeof localStorage !== "undefined") {
+    try {
+      const raw = localStorage.getItem(ORBIT_USER_STORAGE_KEY);
+      if (raw) {
+        const u = JSON.parse(raw) as { canViewPlantaHistory?: unknown };
+        if (typeof u.canViewPlantaHistory === "boolean") return u.canViewPlantaHistory;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  if (isStoredUserOrbitDev()) return true;
+  const email = getStoredUserEmail();
+  return (
+    email != null &&
+    (DEFAULT_PLANTA_HISTORY_EMAILS as readonly string[]).includes(email)
+  );
+}
+
 /** Alcance de Planta Activa (grants). `null` editAreaIds = admin sin lÃ­mite. */
 export function getStoredPlantaActivaAccess(): {
   viewAreaIds: number[] | null;
@@ -513,6 +547,8 @@ export type GoogleAuthResponse = {
     capabilities?: string[];
     /** Equipo de desarrollo: puede ver la vista histórica de Planta Activa. */
     isOrbitDev?: boolean;
+    /** Devs + allowlist (Iron, Raúl, analistas): vistas históricas de Planta. */
+    canViewPlantaHistory?: boolean;
     plantaActivaAccess?: {
       viewAreaIds: number[] | null;
       editAreaIds: number[] | null;
@@ -1104,6 +1140,35 @@ export async function updatePlantaOrgParent(
       ),
     }
   );
+  return handleJson(response);
+}
+
+// Planta Activa — histórico por semestre (devs + allowlist histórica)
+
+/** Semestres del histórico: 2020-1 … actual (ene–jun = 1, jul–dic = 2), del más reciente al más antiguo. */
+export function listPlantaSemesters(today: Date = new Date()): string[] {
+  const year = today.getFullYear();
+  const half = today.getMonth() < 6 ? 1 : 2;
+  const out: string[] = [];
+  for (let y = year; y >= 2020; y--) {
+    for (const h of [2, 1]) {
+      if (y === year && h > half) continue;
+      out.push(`${y}-${h}`);
+    }
+  }
+  return out;
+}
+
+/**
+ * Personas con contrato en el semestre, con la misma forma que
+ * `getPlantaActiva` (pasan por `mapPlantaFromApi`).
+ */
+export async function getPlantaHistory(
+  semester: string
+): Promise<{ available: boolean; data: Record<string, unknown>[] }> {
+  const url = new URL(`${BASE_URL}/planta-activa/historico`);
+  url.searchParams.set("semestre", semester);
+  const response = await authFetch(url.toString(), { headers: jsonHeaders });
   return handleJson(response);
 }
 

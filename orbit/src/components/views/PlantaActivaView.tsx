@@ -15,6 +15,8 @@ import { cn } from '@/src/lib/utils';
 import type { OrgChartGraphPayload, PlantaPerson, Vacancy, Teacher, Coordinator } from '@/src/types';
 import {
   getPlantaActiva,
+  getPlantaHistory,
+  listPlantaSemesters,
   getPlantaPerson,
   createPlantaPerson,
   updatePlantaPerson,
@@ -25,7 +27,7 @@ import {
   getCatalogRoles,
   getStoredPlantaActivaAccess,
   getStoredOrbitAccess,
-  isStoredUserOrbitDev,
+  isStoredUserPlantaHistoryViewer,
   type CatalogArea,
   type CatalogSchool,
   type CatalogProgram,
@@ -124,6 +126,9 @@ const EMPTY_FILTERS: Filters = {
   withoutDocument: false,
 };
 
+/** Actual · Histórico (áreas retiradas) · Por semestre. Las dos últimas, solo con acceso al histórico. */
+type PlanView = 'current' | 'historic' | 'semesters';
+
 export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
   onOpenVacancyFromNotification,
 }) => {
@@ -165,10 +170,15 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
     return Boolean(pending?.withoutEduEmail || pending?.withoutDocument);
   });
   const [listStatus, setListStatus] = useState<'active' | 'inactive'>('active');
-  // Vista histórica (solo devs): incluye las áreas retiradas de ORBIT.
-  const isDev = useMemo(() => isStoredUserOrbitDev(), []);
-  const [planView, setPlanView] = useState<'current' | 'historic'>('current');
-  const includeRetired = isDev && planView === 'historic';
+  // Vistas históricas (devs + Iron, Raúl y analistas): áreas retiradas de
+  // ORBIT y planta por semestre.
+  const canSeeHistory = useMemo(() => isStoredUserPlantaHistoryViewer(), []);
+  const [planView, setPlanView] = useState<PlanView>('current');
+  // El histórico por semestre también puede apuntar a áreas retiradas.
+  const includeRetired = canSeeHistory && planView !== 'current';
+  const isSemesterView = canSeeHistory && planView === 'semesters';
+  const semesterOptions = useMemo(() => listPlantaSemesters(), []);
+  const [semester, setSemester] = useState(() => semesterOptions[0]);
   const [rows, setRows] = useState<PlantaPerson[]>([]);
   const [orgGraph, setOrgGraph] = useState<OrgChartGraphPayload | null>(null);
   const [total, setTotal] = useState(0);
@@ -334,6 +344,19 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
     if (!opts?.silent) setLoading(true);
     setLoadError(null);
     try {
+      if (isSemesterView) {
+        // Misma rueda y áreas; las personas son las del semestre (solo lectura,
+        // sin organigrama: se agrupan por área y escuela).
+        const res = await getPlantaHistory(semester);
+        const list = (Array.isArray(res.data) ? res.data : []).map((r) => ({
+          ...mapPlantaFromApi(r),
+          can_edit: false,
+        }));
+        setOrgGraph(null);
+        setRows(list);
+        setTotal(list.length);
+        return;
+      }
       const collected: PlantaPerson[] = [];
       let page = 1;
       let totalCount = 0;
@@ -375,7 +398,7 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [listStatus, includeRetired, resolveCanEdit]);
+  }, [listStatus, includeRetired, resolveCanEdit, isSemesterView, semester]);
 
   useEffect(() => {
     void loadList();
@@ -710,6 +733,8 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
     const person =
       typeof row === 'string' ? rows.find((p) => p.id === row) ?? null : row;
     if (!person) return;
+    // Histórico por semestre: filas de solo lectura, no son personas de planta.
+    if (isSemesterView) return;
     if (!resolveCanEdit(person) && formMode !== 'edit') {
       /* still allow opening for read-only hierarchy */
     }
@@ -824,9 +849,17 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
     radial.reset();
   };
 
-  const switchPlanView = (next: 'current' | 'historic') => {
+  const switchSemester = (next: string) => {
+    if (next === semester) return;
+    setSemester(next);
+    setUserExpanded(new Set());
+    radial.reset();
+  };
+
+  const switchPlanView = (next: PlanView) => {
     if (next === planView) return;
     setPlanView(next);
+    if (next === 'semesters') setListStatus('active');
     setSaveNotice(null);
     setUserExpanded(new Set());
     // Un área retirada elegida en el filtro deja de existir en la vista actual.
@@ -1047,26 +1080,89 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
   const personCanEditDrawer =
     formMode === 'create' || (editing != null && resolveCanEdit(editing));
 
+  const planViewToggle = canSeeHistory ? (
+    <div
+      role="group"
+      aria-label="Vista de planta"
+      className="flex gap-1 p-1 rounded-2xl bg-orbit-interactive/80 w-fit"
+    >
+      {(
+        [
+          ['current', 'Actual', 'Planta como la ve todo el mundo'],
+          [
+            'historic',
+            'Histórico',
+            'Incluye áreas retiradas de ORBIT',
+          ],
+          [
+            'semesters',
+            'Por semestre',
+            'Planta por semestre desde 2020, según el histórico de contratos',
+          ],
+        ] as const
+      ).map(([key, label, desc]) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => switchPlanView(key)}
+          aria-pressed={planView === key}
+          title={desc}
+          className={cn(
+            'px-4 py-2 rounded-xl text-sm font-bold transition-colors',
+            planView === key
+              ? key !== 'current'
+                ? 'bg-orbit-warning/20 text-orbit-text shadow-sm'
+                : 'bg-orbit-elevated text-orbit-text shadow-sm'
+              : 'text-orbit-muted hover:text-orbit-text-secondary'
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
+  const semesterSelect = isSemesterView ? (
+    <label className="inline-flex items-center gap-2 rounded-2xl bg-orbit-interactive/80 p-1 pl-3">
+      <span className="text-[10px] font-bold uppercase tracking-widest text-orbit-muted">
+        Semestre
+      </span>
+      <select
+        value={semester}
+        onChange={(e) => switchSemester(e.target.value)}
+        className="cursor-pointer rounded-xl bg-orbit-elevated px-3 py-2 text-sm font-bold text-orbit-text shadow-sm focus:outline-none focus:ring-2 focus:ring-orbit-primary/30"
+      >
+        {semesterOptions.map((code) => (
+          <option key={code} value={code}>
+            {code} · {code.endsWith('-1') ? 'ene–jun' : 'jul–dic'}
+          </option>
+        ))}
+      </select>
+    </label>
+  ) : null;
+
   return (
     <div className="space-y-8 min-w-0">
       <Header
         title="Planta Activa"
         subtitle={
-          listStatus === 'active'
+          isSemesterView
+            ? `Personas con contrato en el semestre ${semester}`
+            : listStatus === 'active'
             ? 'Personas con estado activo en el sistema'
             : 'Personas inactivas en el sistema'
         }
         onOpenVacancyFromNotification={onOpenVacancyFromNotification}
       />
 
-      {includeRetired && (
+      {includeRetired && !isSemesterView && (
         <div className="rounded-2xl border border-orbit-warning/40 bg-orbit-warning/10 px-4 py-3 text-sm text-orbit-text">
           <span className="font-bold">Vista histórica.</span> Incluye las áreas
-          retiradas de ORBIT. Solo el equipo de desarrollo puede verla.
+          retiradas de ORBIT.
         </div>
       )}
 
-      {listStatus === 'active' && !loading && orgGraph == null && (
+      {listStatus === 'active' && !isSemesterView && !loading && orgGraph == null && (
         <div className="rounded-2xl border border-orbit-warning/40 bg-orbit-warning/10 px-4 py-3 text-sm text-orbit-text">
           No se pudo cargar el organigrama. Las personas aparecen sin
           responsable visual.
@@ -1100,6 +1196,7 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
+        {!isSemesterView && (
         <div
           data-tutorial="planta-status"
           className="flex gap-1 p-1 rounded-2xl bg-orbit-interactive/80 w-fit"
@@ -1125,43 +1222,10 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
             </button>
           ))}
         </div>
-
-        {isDev && (
-          <div
-            role="group"
-            aria-label="Vista de planta"
-            className="flex gap-1 p-1 rounded-2xl bg-orbit-interactive/80 w-fit"
-          >
-            {(
-              [
-                ['current', 'Actual', 'Planta como la ve todo el mundo'],
-                [
-                  'historic',
-                  'Histórico',
-                  'Incluye áreas retiradas de ORBIT (solo desarrollo)',
-                ],
-              ] as const
-            ).map(([key, label, desc]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => switchPlanView(key)}
-                aria-pressed={planView === key}
-                title={desc}
-                className={cn(
-                  'px-4 py-2 rounded-xl text-sm font-bold transition-colors',
-                  planView === key
-                    ? key === 'historic'
-                      ? 'bg-orbit-warning/20 text-orbit-text shadow-sm'
-                      : 'bg-orbit-elevated text-orbit-text shadow-sm'
-                    : 'text-orbit-muted hover:text-orbit-text-secondary'
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
         )}
+
+        {planViewToggle}
+        {semesterSelect}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
@@ -1196,7 +1260,7 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
               </button>
             ))}
           </div>
-        {canCreate && (
+        {canCreate && !isSemesterView && (
           <button
             type="button"
             onClick={openCreate}
@@ -1622,7 +1686,11 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
                   onManage={(id) => void openEdit(id)}
                   onAssign={openAssign}
                   canMutate={canMutateOrg}
-                  emptyMessage="No hay personas que coincidan con los filtros."
+                  emptyMessage={
+                    isSemesterView && rows.length === 0
+                      ? 'Sin planta activa registrada'
+                      : 'No hay personas que coincidan con los filtros.'
+                  }
                   openUnassigned={
                     radial.mode === 'unassigned' ||
                     (hasActiveQuery && listForest.unassigned.length > 0)

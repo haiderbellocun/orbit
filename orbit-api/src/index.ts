@@ -11,6 +11,7 @@ import authRouter from "./routes/auth";
 import catalogRouter from "./routes/catalog";
 import personalRouter from "./routes/personal";
 import plantaActivaRouter from "./routes/plantaActiva";
+import plantaHistoricoRouter from "./routes/plantaHistorico";
 import workforceEventsRouter from "./routes/workforce_events";
 import notificationsRouter from "./routes/notifications";
 import informationManagementRouter from "./routes/information_management";
@@ -58,6 +59,8 @@ app.use("/api", orbitCapabilityByPathMiddleware);
 app.use("/api", dashboardRouter);
 app.use("/api", catalogRouter);
 app.use("/api", personalRouter);
+// Antes de plantaActiva: /planta-activa/:id capturaría /planta-activa/historico.
+app.use("/api", plantaHistoricoRouter);
 app.use("/api", plantaActivaRouter);
 app.use("/api", workforceEventsRouter);
 app.use("/api", notificationsRouter);

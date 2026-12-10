@@ -20,7 +20,7 @@ import {
   academicCoordinatorPlantaGrant,
   getPlantaActivaGrant,
 } from "../lib/plantaActivaAccess";
-import { isOrbitDev } from "../lib/retiredAreas";
+import { canViewPlantaHistory, isOrbitDev } from "../lib/retiredAreas";
 import { isAcademicCoordinatorRoleId, isLitePersonRole } from "../lib/liteScope";
 import { recordAppLoginAsync } from "../lib/loginAppsLog";
 import { syncGoogleLoginPhoto } from "../lib/personPhotoStore";
@@ -468,6 +468,8 @@ type AuthSuccessBody = {
     capabilities: OrbitCapability[];
     /** Equipo de desarrollo: puede ver la vista histórica (áreas retiradas). */
     isOrbitDev?: boolean;
+    /** Ve las vistas históricas de Planta Activa (devs + allowlist). */
+    canViewPlantaHistory?: boolean;
     /** Presente en grants de Planta Activa; admin no lo necesita. */
     plantaActivaAccess?: {
       viewAreaIds: number[] | null;
@@ -564,6 +566,7 @@ async function buildTokenResponse(params: {
       orbitAccess,
       capabilities,
       isOrbitDev: isOrbitDev(email),
+      canViewPlantaHistory: canViewPlantaHistory(email),
       ...(plantaActivaAccess ? { plantaActivaAccess } : {}),
     },
   };
@@ -820,6 +823,7 @@ router.get("/auth/session", orbitAuthMiddleware, (req, res) => {
       orbitAccess: user.orbitAccess,
       capabilities: user.capabilities,
       isOrbitDev: isOrbitDev(user.email),
+      canViewPlantaHistory: canViewPlantaHistory(user.email),
       ...(user.plantaEditAreaIds != null
         ? {
             plantaActivaAccess: {
