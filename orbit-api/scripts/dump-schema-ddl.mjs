@@ -3,7 +3,7 @@
  * a partir del estado actual de la base de datos conectada por .env.
  *
  * Uso:
- *   node scripts/dump-schema-ddl.mjs > schema_dump.sql
+ *   node scripts/dump-schema-ddl.mjs > gcp_schema_migration.sql
  */
 
 import dotenv from "dotenv";

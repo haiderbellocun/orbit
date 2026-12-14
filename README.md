@@ -18,9 +18,8 @@ Monorepo con frontend React (Vite) y API Express + PostgreSQL, desplegado en Goo
 Orbit/
 ├── orbit/                 # Frontend (React 19 + Vite + Tailwind)
 ├── orbit-api/             # Backend (Express + TypeScript + pg)
-├── gcp/                   # Scripts y Cloud Build de despliegue
-├── docs/                  # ANS y docs transversales
-└── LOGIN_APPS_INTEGRATION.md   # Log de logins central (Nova/Actas/Acervo/Orbit)
+├── gcp/                   # Scripts de despliegue (PowerShell)
+└── docs/                  # ANS y docs transversales
 ```
 
 | Ruta | Contenido |
@@ -176,7 +175,6 @@ Desde la **raíz del repo**:
 
 Detalle (Docker, flags Cloud SQL, checklist de errores, 413 en Excel): [`orbit-api/README_DEPLOY.md`](orbit-api/README_DEPLOY.md).
 
-Cloud Build: `gcp/cloudbuild-orbit-backend.yaml`, `gcp/cloudbuild-orbit-frontend.yaml`.
 
 ---
 
@@ -188,7 +186,6 @@ Cloud Build: `gcp/cloudbuild-orbit-backend.yaml`, `gcp/cloudbuild-orbit-frontend
 | [orbit-api/docs/carga-academica.md](orbit-api/docs/carga-academica.md) | Modelo y métricas de carga académica |
 | [docs/ANS-vacantes.md](docs/ANS-vacantes.md) | ANS del ciclo de vacantes |
 | [orbit-api/README_DEPLOY.md](orbit-api/README_DEPLOY.md) | Despliegue Cloud Run |
-| [LOGIN_APPS_INTEGRATION.md](LOGIN_APPS_INTEGRATION.md) | Registro central de logins en `logs.login_apps` |
 | [orbit/README.md](orbit/README.md) | Notas del frontend |
 
 Acceso acotado Planta Activa (correos por área): `orbit-api/src/lib/plantaActivaAccess.ts`.

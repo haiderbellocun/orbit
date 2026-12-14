@@ -5,7 +5,7 @@
  *
  * Datos: hoja "Base Docentes Especializaciones" (ficha completa cuando existe);
  * si la ficha viene incompleta, nombre y correo salen de la hoja de carga.
- * Mismo patrón que load-planta-oct.mjs: contract_type se busca por
+ * Mismo patrón que el antiguo load-planta-oct.mjs (eliminado): contract_type se busca por
  * (name, fechas, jornada, modalidad) y solo se crea si no existe.
  * Nunca modifica personas existentes (ON CONFLICT (document) DO NOTHING).
  *
