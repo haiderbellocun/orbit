@@ -8,6 +8,7 @@ import {
   canEditPlantaPerson,
   canViewPlantaArea,
   getPlantaActivaGrant,
+  plantaViewAreaIdsOf,
   shouldExcludeLiteAndDocenteFromPlantaView,
   type PlantaActivaGrant,
 } from "../lib/plantaActivaAccess";
@@ -289,6 +290,7 @@ function plantaGrantFromRequest(req: Request): PlantaActivaGrant | null {
       email: u.email,
       viewAreaIds: u.plantaViewAreaIds,
       editAreaIds: u.plantaEditAreaIds,
+      plantaOnlyViewAreaIds: u.plantaOnlyViewAreaIds,
     }
   );
 }
@@ -404,8 +406,9 @@ router.get("/planta-activa", async (req: Request, res: Response) => {
     }
 
     // Recorte de vista por grant (si aplica).
-    if (plantaGrant?.viewAreaIds != null && plantaGrant.viewAreaIds.length > 0) {
-      if (areaId != null && !plantaGrant.viewAreaIds.includes(areaId)) {
+    const grantViewAreaIds = plantaGrant ? plantaViewAreaIdsOf(plantaGrant) : null;
+    if (grantViewAreaIds != null && grantViewAreaIds.length > 0) {
+      if (areaId != null && !grantViewAreaIds.includes(areaId)) {
         res.json({
           data: [],
           pagination: { total: 0, page: pageNum, limit: limitNum, totalPages: 0 },
@@ -413,7 +416,7 @@ router.get("/planta-activa", async (req: Request, res: Response) => {
         return;
       }
       conditions.push(`${effectiveAreaSql()} = ANY($${i}::int[])`);
-      values.push(plantaGrant.viewAreaIds);
+      values.push(grantViewAreaIds);
       i++;
     }
 

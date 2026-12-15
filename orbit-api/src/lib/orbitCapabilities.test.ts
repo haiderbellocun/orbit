@@ -345,6 +345,10 @@ test("planta activa grants: sara/lorena/maria/cindy/leidy/tania", () => {
   assert.equal(coord.email, "coord@cun.edu.co");
   assert.deepEqual(coord.viewAreaIds, leidy!.viewAreaIds);
   assert.deepEqual(coord.editAreaIds, leidy!.editAreaIds);
+  // Especializaciones: la consultan en Planta Activa, sin editarla.
+  assert.equal(canViewPlantaArea(coord, 9), true);
+  assert.equal(canEditPlantaArea(coord, 9), false);
+  assert.equal(canViewPlantaArea(coord, 2), false);
   assert.deepEqual(
     resolvePlantaActivaGrantAccess(coord),
     resolvePlantaActivaGrantAccess(leidy)
@@ -358,6 +362,7 @@ test("planta activa grants: sara/lorena/maria/cindy/leidy/tania", () => {
     "view:news",
   ]);
   assert.equal(canViewPlantaArea(tania, 9), true);
+  assert.equal(canViewPlantaArea(tania, 1), true); // solo consulta en Planta
   assert.equal(canViewPlantaArea(tania, 2), false);
   assert.equal(canEditPlantaArea(tania, 9), true);
   assert.equal(canEditPlantaArea(tania, 1), false);

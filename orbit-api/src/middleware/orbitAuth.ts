@@ -45,6 +45,8 @@ export type OrbitJwtUser = {
   plantaViewAreaIds: number[] | null;
   /** `null` = puede editar cualquier área (admin). */
   plantaEditAreaIds: number[] | null;
+  /** Áreas que además consulta solo en Planta Activa. */
+  plantaOnlyViewAreaIds?: readonly number[];
   /**
    * Coordinador académico: ve toda el área (grant nivel Leidy) pero solo
    * edita su equipo (`teamPersonIds`).
@@ -163,6 +165,7 @@ export function orbitAuthMiddleware(
     let capabilities: OrbitCapability[];
     let plantaViewAreaIds: number[] | null = null;
     let plantaEditAreaIds: number[] | null = null;
+    let plantaOnlyViewAreaIds: readonly number[] | undefined;
     let editTeamOnly = false;
 
     if (isEmailOnOrbitAllowlist(email)) {
@@ -177,6 +180,7 @@ export function orbitAuthMiddleware(
       if (grant) {
         capabilities = resolvePlantaActivaGrantAccess(grant).capabilities;
         plantaViewAreaIds = grant.viewAreaIds;
+        plantaOnlyViewAreaIds = grant.plantaOnlyViewAreaIds;
         plantaEditAreaIds = grant.editAreaIds == null ? null : [...grant.editAreaIds];
       } else if (isEmailVacancyAdmin(email)) {
         capabilities = [...VACANCIES_ADMIN_CAPABILITIES];
@@ -221,6 +225,7 @@ export function orbitAuthMiddleware(
       programIds: [],
       plantaViewAreaIds,
       plantaEditAreaIds,
+      ...(plantaOnlyViewAreaIds ? { plantaOnlyViewAreaIds } : {}),
       ...(editTeamOnly ? { editTeamOnly: true } : {}),
     };
     next();

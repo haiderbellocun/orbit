@@ -223,6 +223,8 @@ type OrbitGate =
       plantaViewAreaIds: number[] | null;
       /** `null` = puede editar cualquier área (admin). */
       plantaEditAreaIds: number[] | null;
+      /** Áreas de solo consulta en Planta Activa. */
+      plantaOnlyViewAreaIds?: readonly number[];
     }
   | { ok: false; status: number; error: string };
 
@@ -289,6 +291,7 @@ async function gateOrbitRoleAndLite(
       programIds: [],
       plantaViewAreaIds: grant.viewAreaIds ?? null,
       plantaEditAreaIds: grant.editAreaIds,
+      plantaOnlyViewAreaIds: grant.plantaOnlyViewAreaIds,
     };
   }
 
@@ -474,6 +477,7 @@ type AuthSuccessBody = {
     plantaActivaAccess?: {
       viewAreaIds: number[] | null;
       editAreaIds: number[] | null;
+      plantaOnlyViewAreaIds?: readonly number[];
     };
   };
 };
@@ -487,6 +491,7 @@ async function buildTokenResponse(params: {
   programIds: number[];
   plantaViewAreaIds: number[] | null;
   plantaEditAreaIds: number[] | null;
+  plantaOnlyViewAreaIds?: readonly number[];
   email: string;
   displayName: string;
   picture: string;
@@ -547,6 +552,7 @@ async function buildTokenResponse(params: {
       ? {
           viewAreaIds: plantaViewAreaIds,
           editAreaIds: plantaEditAreaIds,
+          plantaOnlyViewAreaIds: params.plantaOnlyViewAreaIds,
         }
       : undefined;
 
@@ -645,6 +651,7 @@ async function completeGoogleSignInWithIdToken(
       programIds: gate.programIds,
       plantaViewAreaIds: gate.plantaViewAreaIds,
       plantaEditAreaIds: gate.plantaEditAreaIds,
+      plantaOnlyViewAreaIds: gate.plantaOnlyViewAreaIds,
       email,
       displayName: name,
       picture,
@@ -788,6 +795,7 @@ router.post("/auth/local-email", async (req, res) => {
       programIds: gate.programIds,
       plantaViewAreaIds: gate.plantaViewAreaIds,
       plantaEditAreaIds: gate.plantaEditAreaIds,
+      plantaOnlyViewAreaIds: gate.plantaOnlyViewAreaIds,
       email: canonicalEmail,
       displayName: person.full_name || canonicalEmail,
       picture: "",
@@ -829,6 +837,7 @@ router.get("/auth/session", orbitAuthMiddleware, (req, res) => {
             plantaActivaAccess: {
               viewAreaIds: user.plantaViewAreaIds,
               editAreaIds: user.plantaEditAreaIds,
+              plantaOnlyViewAreaIds: user.plantaOnlyViewAreaIds,
             },
           }
         : {}),

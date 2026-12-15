@@ -402,6 +402,7 @@ export function isStoredUserPlantaHistoryViewer(): boolean {
 export function getStoredPlantaActivaAccess(): {
   viewAreaIds: number[] | null;
   editAreaIds: number[] | null;
+  plantaOnlyViewAreaIds?: number[];
 } | null {
   // Admin (allowlist) ve y edita todo, aunque también tenga un grant acotado.
   if (isStoredEmailOnOrbitAllowlist()) return null;
@@ -414,6 +415,7 @@ export function getStoredPlantaActivaAccess(): {
           plantaActivaAccess?: {
             viewAreaIds?: number[] | null;
             editAreaIds?: number[] | null;
+            plantaOnlyViewAreaIds?: number[];
           };
         };
         // Los grants conocidos son la fuente de verdad para estos usuarios.
@@ -427,6 +429,7 @@ export function getStoredPlantaActivaAccess(): {
           return {
             viewAreaIds: u.plantaActivaAccess.viewAreaIds ?? null,
             editAreaIds: u.plantaActivaAccess.editAreaIds ?? null,
+            plantaOnlyViewAreaIds: u.plantaActivaAccess.plantaOnlyViewAreaIds,
           };
         }
       }
@@ -552,6 +555,7 @@ export type GoogleAuthResponse = {
     plantaActivaAccess?: {
       viewAreaIds: number[] | null;
       editAreaIds: number[] | null;
+      plantaOnlyViewAreaIds?: number[];
     };
   };
 };

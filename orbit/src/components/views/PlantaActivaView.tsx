@@ -141,8 +141,16 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
     return access === 'lite' || access === 'coordinator';
   }, []);
   const editableAreaIds = plantaAccess?.editAreaIds ?? null;
-  const viewableAreaIds = plantaAccess?.viewAreaIds ?? null;
-  const catalogAreaIds = viewableAreaIds;
+  // Áreas del acceso más las de solo consulta (coordinadores académicos).
+  const catalogAreaIds = useMemo(() => {
+    if (plantaAccess?.viewAreaIds == null) return null;
+    return [
+      ...new Set([
+        ...plantaAccess.viewAreaIds,
+        ...(plantaAccess.plantaOnlyViewAreaIds ?? []),
+      ]),
+    ];
+  }, [plantaAccess]);
   const lockedAreaId =
     catalogAreaIds != null && catalogAreaIds.length === 1
       ? String(catalogAreaIds[0])

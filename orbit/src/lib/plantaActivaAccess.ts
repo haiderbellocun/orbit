@@ -10,6 +10,8 @@ export type PlantaActivaAccess = {
   /** `null` = editar cualquier área (admin). Array = solo esas áreas. */
   editAreaIds: number[] | null;
   excludeLiteAndDocenteRoles?: boolean;
+  /** Áreas de solo consulta en Planta Activa (no aplican a Novedades). */
+  plantaOnlyViewAreaIds?: number[];
 };
 
 const SARA_LEVEL_ACCESS: PlantaActivaAccess = {
@@ -34,6 +36,7 @@ const GRANTS: Readonly<Record<string, PlantaActivaAccess>> = {
   "tania_rocha@cun.edu.co": {
     viewAreaIds: [9],
     editAreaIds: [9],
+    plantaOnlyViewAreaIds: [1, 9],
   },
 };
 
