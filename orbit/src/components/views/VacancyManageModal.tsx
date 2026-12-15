@@ -241,6 +241,7 @@ export const VacancyManageModal: React.FC<VacancyManageModalProps> = ({
 
   const showHiredQuantityField =
     operationStatus === 'hired' ||
+    operationStatus === 'closed' ||
     (editVacancy != null && editVacancy.operationStatus === 'hired');
 
   function validateForm(): string | null {
@@ -258,6 +259,15 @@ export const VacancyManageModal: React.FC<VacancyManageModalProps> = ({
       }
       if (operationStatus === 'hired' && hired < 1) {
         return 'Al marcar como contratado debe indicar al menos 1 persona contratada.';
+      }
+      const already = editVacancy?.hiredQuantity ?? 0;
+      if (
+        operationStatus === 'hired' &&
+        editVacancy?.operationStatus !== 'hired' &&
+        already > 0 &&
+        hired <= already
+      ) {
+        return `Ya hay ${already} persona(s) contratada(s): indique el nuevo total.`;
       }
       if (Number.isFinite(requested) && hired > requested) {
         return 'La cantidad contratada no puede superar la cantidad solicitada.';
@@ -478,13 +488,12 @@ export const VacancyManageModal: React.FC<VacancyManageModalProps> = ({
             operationStatus,
             confirmText,
           };
-          if (operationStatus === 'hired') {
+          if (operationStatus === 'hired' || operationStatus === 'closed') {
             adminStatusBody.hiredQuantity = Number(hiredQty);
           } else if (
             editVacancy.operationStatus === 'hired' &&
             (operationStatus === 'cancelled' ||
-              operationStatus === 'cancelled_by_capital' ||
-              operationStatus === 'closed')
+              operationStatus === 'cancelled_by_capital')
           ) {
             adminStatusBody.hiredQuantity = 0;
           } else if (adminHiredQtyChange) {
@@ -508,6 +517,12 @@ export const VacancyManageModal: React.FC<VacancyManageModalProps> = ({
           messages.push('Requisición actualizada');
         }
         result = result ?? editVacancy;
+        if (operationStatus === 'hired' && result.operationStatus !== 'hired') {
+          const pending = result.quantity - result.hiredQuantity;
+          messages.push(
+            `${result.hiredQuantity} contratada(s); ${pending} vacante(s) sigue(n) en ${STATUS_LABEL[result.operationStatus]}`
+          );
+        }
       }
 
       if (result) {
@@ -959,12 +974,12 @@ export const VacancyManageModal: React.FC<VacancyManageModalProps> = ({
                   ))}
                 </select>
               </Field>
-              {operationStatus === 'hired' && (
-                <Field label="Cantidad contratada *">
+              {(operationStatus === 'hired' || operationStatus === 'closed') && (
+                <Field label="Total de personas contratadas *">
                   <input
                     required
                     type="number"
-                    min={1}
+                    min={operationStatus === 'hired' ? 1 : 0}
                     max={Number(qty) || editVacancy?.quantity || undefined}
                     className="glass-input py-2.5 text-sm w-full"
                     value={hiredQty}
@@ -974,6 +989,14 @@ export const VacancyManageModal: React.FC<VacancyManageModalProps> = ({
                     Indique cuántas personas se contrataron (máximo{' '}
                     {qty || editVacancy?.quantity || '—'} solicitadas).
                   </p>
+                  {operationStatus === 'hired' &&
+                    Number(hiredQty) >= 1 &&
+                    Number(hiredQty) < Number(qty) && (
+                      <p className="mt-1 text-xs font-semibold text-orbit-warning">
+                        Contratación parcial: {Number(qty) - Number(hiredQty)} vacante(s)
+                        seguirá(n) en su estado previo hasta contratarse.
+                      </p>
+                    )}
                 </Field>
               )}
               <p className="text-xs text-orbit-muted">

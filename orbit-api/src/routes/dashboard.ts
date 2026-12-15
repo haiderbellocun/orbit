@@ -287,7 +287,7 @@ async function getVacancyMetrics(req: Request): Promise<VacancyMetrics> {
        COUNT(*) FILTER (WHERE operation_status = 'open')::int AS stage_open,
        COUNT(*) FILTER (WHERE operation_status = 'selected')::int AS stage_selected,
        COUNT(*) FILTER (WHERE operation_status = 'requisition_sent')::int AS stage_requisition,
-       COALESCE(SUM(quantity) FILTER (WHERE operation_status IN (${inProcess})), 0)::int AS positions_open,
+       COALESCE(SUM(quantity - hired_quantity) FILTER (WHERE operation_status IN (${inProcess})), 0)::int AS positions_open,
        COUNT(*) FILTER (
          WHERE operation_status IN (${inProcess})
            AND created_at < now() - interval '30 days'

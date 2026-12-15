@@ -1,3 +1,8 @@
+import {
+  isTerminalVacancyStatus,
+  statusAfterHire,
+  vacancyMatchesStatus,
+} from "../lib/vacancyHire";
 import { Router, type Request, type Response } from "express";
 import { pool } from "../db/connection";
 import {
@@ -245,6 +250,37 @@ function hiredQuantityRangeError(hiredQty: number, quantity: number): string | n
 
 function hiredQuantityRequiredForHiredError(): string {
   return "Al marcar como contratado debe indicar cuántas personas se contrataron (mínimo 1).";
+}
+
+/** Estado tras registrar contratados (parcial → conserva el estado previo). */
+async function resolveStatusAfterHire(
+  id: string,
+  hired: number,
+  quantity: number,
+  currentStatus: string
+): Promise<string> {
+  if (hired >= quantity || !isTerminalVacancyStatus(currentStatus)) {
+    return statusAfterHire({ hired, quantity, currentStatus });
+  }
+  const { rows } = await pool.query(
+    `SELECT
+       (SELECT h.previous_operation_status
+          FROM vacancies.vacancy_status_history h
+         WHERE h.vacancy_id = $1
+           AND h.previous_operation_status NOT IN
+             ('hired', 'closed', 'cancelled', 'cancelled_by_capital')
+         ORDER BY h.changed_at DESC, h.id DESC
+         LIMIT 1) AS last_open_status,
+       EXISTS (SELECT 1 FROM vacancies.requisition r WHERE r.vacancy_id = $1) AS has_requisition`,
+    [id]
+  );
+  return statusAfterHire({
+    hired,
+    quantity,
+    currentStatus,
+    lastOpenStatus: rows[0]?.last_open_status ?? null,
+    hasRequisition: rows[0]?.has_requisition === true,
+  });
 }
 
 const CHANGE_LOG_ENTITY_NAME = "vacancy";
@@ -890,7 +926,7 @@ function filterVacanciesForExport(
   }
 
   const filtered = rows.filter((v) => {
-    if (status && v.operationStatus !== status) return false;
+    if (status && !vacancyMatchesStatus(v, status)) return false;
     if (areaId && String(v.areaId) !== areaId) return false;
     if (schoolId && String(v.schoolId ?? "") !== schoolId) return false;
     if (programId && String(v.programId ?? "") !== programId) return false;
@@ -1248,8 +1284,13 @@ router.patch("/vacancies/:id/close", async (req, res) => {
 
     const mode = await resolveCoreSchemaMode();
 
-    const closeUpdates = [`operation_status = $1`, `closed_at = now()`];
-    const closeValues: unknown[] = [statusIn];
+    const finalStatus =
+      statusIn === "hired" && hiredQuantityToSet !== undefined
+        ? await resolveStatusAfterHire(id, hiredQuantityToSet, currentQuantity, previousStatus)
+        : statusIn;
+    const closeUpdates = [`operation_status = $1`];
+    if (isTerminalVacancyStatus(finalStatus)) closeUpdates.push(`closed_at = now()`);
+    const closeValues: unknown[] = [finalStatus];
     if (hiredQuantityToSet !== undefined) {
       closeUpdates.push(`hired_quantity = $${closeValues.length + 1}`);
       closeValues.push(hiredQuantityToSet);
@@ -1274,7 +1315,11 @@ router.patch("/vacancies/:id/close", async (req, res) => {
       pool,
       id,
       "UPDATE",
-      { operationStatus: statusIn, actionType: "close" },
+      {
+        operationStatus: finalStatus,
+        actionType: "close",
+        ...(hiredQuantityToSet !== undefined ? { hiredQuantity: hiredQuantityToSet } : {}),
+      },
       {
         createdByPersonId: orbitPersonIdFromRequest(req),
         snapshot,
@@ -1857,12 +1902,17 @@ router.patch("/vacancies/:id/admin-status", async (req, res) => {
       hiredQuantityToSet = incoming;
     }
 
+    const finalStatus =
+      statusIn === "hired" && hiredQuantityToSet !== undefined
+        ? await resolveStatusAfterHire(id, hiredQuantityToSet, currentQuantity, previousStatus)
+        : statusIn;
+
     const updates: string[] = [];
     const values: unknown[] = [];
     let p = 1;
 
     updates.push(`operation_status = $${p}`);
-    values.push(statusIn);
+    values.push(finalStatus);
     p += 1;
 
     if (hiredQuantityToSet !== undefined) {
@@ -1870,9 +1920,12 @@ router.patch("/vacancies/:id/admin-status", async (req, res) => {
       values.push(hiredQuantityToSet);
       p += 1;
     }
-    if (FULLY_LOCKED_STATUSES.has(statusIn)) {
-      updates.push(`closed_at = COALESCE(closed_at, now())`);
-    }
+    // Si vuelve a un estado abierto deja de tener fecha de cierre.
+    updates.push(
+      FULLY_LOCKED_STATUSES.has(finalStatus)
+        ? `closed_at = COALESCE(closed_at, now())`
+        : `closed_at = NULL`
+    );
 
     values.push(id);
 
@@ -1897,7 +1950,8 @@ router.patch("/vacancies/:id/admin-status", async (req, res) => {
       {
         actionType: "admin_status_change",
         previousOperationStatus: previousStatus,
-        operationStatus: statusIn,
+        operationStatus: finalStatus,
+        ...(hiredQuantityToSet !== undefined ? { hiredQuantity: hiredQuantityToSet } : {}),
       },
       {
         createdByPersonId: orbitPersonIdFromRequest(req),
@@ -2315,6 +2369,8 @@ router.patch("/vacancies/:id", async (req, res) => {
     const existingQuantity = Number(existingState.quantity ?? 0);
     const existingHiredQuantity = Number(existingState.hired_quantity ?? 0);
     const existingOperationStatus = String(existingState.operation_status ?? "open");
+    /** Estado que realmente queda guardado (para el historial de cambios). */
+    let loggedStatus: string | undefined;
 
     const existingCcRow = await pool.query(
       `SELECT direct_manager_identification FROM vacancies.vacancy WHERE id = $1`,
@@ -2464,6 +2520,7 @@ router.patch("/vacancies/:id", async (req, res) => {
         res.status(400).json({ error: "Invalid operationStatus" });
         return;
       }
+      let finalStatus = s;
       if (s === "hired" && s !== existingOperationStatus) {
         const incoming = numOrUndef(b.hiredQuantity);
         if (incoming === undefined) {
@@ -2486,9 +2543,16 @@ router.patch("/vacancies/:id", async (req, res) => {
         if (b.hiredQuantity === undefined) {
           setCol("hired_quantity", incoming);
         }
+        finalStatus = await resolveStatusAfterHire(
+          id,
+          incoming,
+          qtyForHired,
+          existingOperationStatus
+        );
       }
-      setCol("operation_status", s);
-      if (FULLY_LOCKED_STATUSES.has(s)) {
+      loggedStatus = finalStatus;
+      setCol("operation_status", finalStatus);
+      if (FULLY_LOCKED_STATUSES.has(finalStatus)) {
         updates.push(`closed_at = COALESCE(closed_at, now())`);
       }
     }
@@ -2527,7 +2591,11 @@ router.patch("/vacancies/:id", async (req, res) => {
       pool,
       id,
       "UPDATE",
-      { actionType: "vacancy_patch", ...b },
+      {
+        actionType: "vacancy_patch",
+        ...b,
+        ...(loggedStatus !== undefined ? { operationStatus: loggedStatus } : {}),
+      },
       {
         createdByPersonId: orbitPersonIdFromRequest(req),
         snapshot,

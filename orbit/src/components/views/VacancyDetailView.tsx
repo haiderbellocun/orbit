@@ -162,6 +162,11 @@ export const VacancyDetailView: React.FC<VacancyDetailViewProps> = ({
               >
                 {STATUS_LABEL[v.operationStatus]}
               </span>
+              {(v.hiredQuantity ?? 0) > 0 && v.hiredQuantity < v.quantity && (
+                <span className="w-fit rounded-full border border-orbit-success/25 bg-orbit-success/10 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-orbit-success">
+                  {v.hiredQuantity} de {v.quantity} contratadas
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-orbit-muted font-medium">
               <div className="flex items-center gap-1.5">

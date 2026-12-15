@@ -1,3 +1,4 @@
+import { vacancySeatsByStatus } from "../lib/vacancyHire";
 import ExcelJS from "exceljs";
 
 const BOGOTA_TZ = "America/Bogota";
@@ -366,8 +367,8 @@ function addResumenSheet(
   });
 
   ws.getCell("A9").value = "Estado";
-  ws.getCell("B9").value = "Vacantes";
-  ws.getCell("C9").value = "Solicitados";
+  ws.getCell("B9").value = "Solicitudes";
+  ws.getCell("C9").value = "Vacantes";
   ["A9", "B9", "C9"].forEach((addr) => {
     const cell = ws.getCell(addr);
     cell.font = { bold: true, color: { argb: WHITE }, name: "Calibri", size: 10 };
@@ -375,12 +376,17 @@ function addResumenSheet(
   });
 
   const byStatus = new Map<string, { count: number; qty: number }>();
-  for (const row of rows) {
-    const key = row.operationStatus;
+  const bucket = (key: string) => {
     const cur = byStatus.get(key) ?? { count: 0, qty: 0 };
-    cur.count += 1;
-    cur.qty += row.quantity ?? 0;
     byStatus.set(key, cur);
+    return cur;
+  };
+  // La solicitud cuenta en su estado; sus plazas contratadas, en «Contratado».
+  for (const row of rows) {
+    bucket(row.operationStatus).count += 1;
+    for (const { status, seats } of vacancySeatsByStatus(row)) {
+      bucket(status).qty += seats;
+    }
   }
 
   const order = [
@@ -413,8 +419,8 @@ function addResumenSheet(
       style: { theme: "TableStyleMedium2", showRowStripes: true },
       columns: [
         { name: "Estado", totalsRowLabel: "Total", filterButton: true },
+        { name: "Solicitudes", totalsRowFunction: "sum", filterButton: true },
         { name: "Vacantes", totalsRowFunction: "sum", filterButton: true },
-        { name: "Solicitados", totalsRowFunction: "sum", filterButton: true },
       ],
       rows: statusRows,
     });

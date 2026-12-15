@@ -21,6 +21,37 @@ const TERMINAL_STATUSES = new Set<VacancyOperationStatus>([
   'cancelled_by_capital',
 ]);
 
+type VacancySeats = Pick<Vacancy, 'operationStatus' | 'quantity' | 'hiredQuantity'>;
+
+/** Faltan plazas por contratar y ya hay al menos una cubierta. */
+export function isVacancyPartiallyHired(v: VacancySeats): boolean {
+  const hired = v.hiredQuantity ?? 0;
+  return hired > 0 && hired < v.quantity;
+}
+
+/** Reparte las plazas: las contratadas en «Contratado», el resto en su estado. */
+export function vacancySeatsByStatus(
+  v: VacancySeats
+): { status: VacancyOperationStatus; seats: number }[] {
+  const quantity = v.quantity ?? 0;
+  const hired = Math.min(v.hiredQuantity ?? 0, quantity);
+  if (v.operationStatus === 'hired' || hired <= 0) {
+    return [{ status: v.operationStatus, seats: quantity }];
+  }
+  return [
+    { status: 'hired', seats: hired },
+    { status: v.operationStatus, seats: quantity - hired },
+  ];
+}
+
+/** Filtro por estado: «Contratado» incluye las contrataciones parciales. */
+export function vacancyMatchesStatus(
+  v: VacancySeats,
+  status: VacancyOperationStatus
+): boolean {
+  return v.operationStatus === status || (status === 'hired' && (v.hiredQuantity ?? 0) > 0);
+}
+
 /** Estado terminal (contratado, cerrado o cancelado). */
 export function isVacancyTerminalStatus(
   status: VacancyOperationStatus

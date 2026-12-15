@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { ChartBarIcon, ChevronDownIcon } from "@heroicons/react/24/solid";
 import { cn } from "@/src/lib/utils";
 import type { Vacancy, VacancyOperationStatus } from "@/src/types";
-import { STATUS_LABEL } from "@/src/lib/vacancyFormHelpers";
+import { STATUS_LABEL, vacancySeatsByStatus } from "@/src/lib/vacancyFormHelpers";
 
 const STORAGE_KEY = "orbit_vacancy_status_chart_expanded";
 
@@ -121,8 +121,12 @@ export const VacancyStatusChart: React.FC<VacancyStatusChartProps> = ({
     for (const v of vacancies) {
       const cur = map.get(v.operationStatus);
       if (!cur) continue;
+      // La solicitud cuenta en su estado; sus plazas contratadas, en «Contratado».
       cur.count += 1;
-      cur.quantity += v.quantity ?? 0;
+      for (const { status, seats } of vacancySeatsByStatus(v)) {
+        const bucket = map.get(status);
+        if (bucket) bucket.quantity += seats;
+      }
     }
     return STATUS_ORDER.map((status) => ({
       status,
@@ -158,8 +162,8 @@ export const VacancyStatusChart: React.FC<VacancyStatusChartProps> = ({
               </h2>
               {!expanded && !loading && (
                 <span className="rounded-md bg-orbit-interactive px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-orbit-text-secondary">
-                  {numberFormatter.format(totalCount)} ·{" "}
-                  {numberFormatter.format(totalQty)} solic.
+                  {numberFormatter.format(totalCount)} sol. ·{" "}
+                  {numberFormatter.format(totalQty)} vac.
                 </span>
               )}
             </div>
@@ -177,7 +181,7 @@ export const VacancyStatusChart: React.FC<VacancyStatusChartProps> = ({
             <div className="hidden flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-medium text-orbit-text-secondary lg:flex">
               <span className="inline-flex items-center gap-1.5">
                 <span className="inline-block h-3 w-5 rounded-sm bg-violet-600" />
-                Vacantes
+                Solicitudes
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span
@@ -187,12 +191,12 @@ export const VacancyStatusChart: React.FC<VacancyStatusChartProps> = ({
                       "repeating-linear-gradient(-45deg, transparent, transparent 2px, rgba(109,40,217,0.35) 2px, rgba(109,40,217,0.35) 4px)",
                   }}
                 />
-                Personas solicitadas
+                Vacantes
               </span>
               <span className="tabular-nums font-semibold text-orbit-text">
                 {loading
                   ? "—"
-                  : `${numberFormatter.format(totalCount)} · ${numberFormatter.format(totalQty)} solic.`}
+                  : `${numberFormatter.format(totalCount)} sol. · ${numberFormatter.format(totalQty)} vac.`}
               </span>
             </div>
           )}
@@ -281,12 +285,12 @@ export const VacancyStatusChart: React.FC<VacancyStatusChartProps> = ({
                           <span className="text-orbit-text">
                             {numberFormatter.format(row.count)}
                           </span>{" "}
-                          vac.{" "}
+                          sol.{" "}
                           <span className="text-orbit-muted">·</span>{" "}
                           <span className="text-orbit-text">
                             {numberFormatter.format(row.quantity)}
                           </span>{" "}
-                          solic.
+                          vac.
                         </span>
                       </div>
 

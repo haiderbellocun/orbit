@@ -30,6 +30,8 @@ import {
 import {
   STATUS_LABEL,
   canOpenVacancyManage,
+  isVacancyPartiallyHired,
+  vacancyMatchesStatus,
 } from '@/src/lib/vacancyFormHelpers';
 import { canVacancyAdmin } from '@/src/lib/permissions';
 import { ConfirmTextModal } from '@/src/components/common/ConfirmTextModal';
@@ -115,7 +117,7 @@ function vacancyMatchesFilters(
   applied: Filters,
   options?: { ignoreStatus?: boolean }
 ): boolean {
-  if (!options?.ignoreStatus && applied.status && v.operationStatus !== applied.status) {
+  if (!options?.ignoreStatus && applied.status && !vacancyMatchesStatus(v, applied.status)) {
     return false;
   }
   if (applied.areaId && String(v.areaId) !== applied.areaId) return false;
@@ -254,13 +256,9 @@ export const VacanciesView: React.FC<VacanciesViewProps> = ({
   }, [rows, filters.areaId, filters.schoolId]);
 
   const statusOptions = useMemo(() => {
-    const counts = new Map<VacancyOperationStatus, number>();
-    for (const v of rows) {
-      counts.set(v.operationStatus, (counts.get(v.operationStatus) ?? 0) + 1);
-    }
     return STATUS_ORDER.map((s) => ({
       status: s,
-      count: counts.get(s) ?? 0,
+      count: rows.filter((v) => vacancyMatchesStatus(v, s)).length,
     }));
   }, [rows]);
 
@@ -827,6 +825,11 @@ export const VacanciesView: React.FC<VacanciesViewProps> = ({
                         >
                           {STATUS_LABEL[v.operationStatus]}
                         </span>
+                        {isVacancyPartiallyHired(v) && (
+                          <span className="mt-1 block text-[11px] font-semibold text-orbit-success">
+                            {v.hiredQuantity} de {v.quantity} contratadas
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-4 align-top">
                         <div className="flex flex-wrap gap-1 justify-end">
