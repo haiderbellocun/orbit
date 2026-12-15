@@ -796,19 +796,13 @@ router.post("/planta-activa", async (req: Request, res: Response) => {
     }
     const cvUrl = cvUrlParsed.value;
 
-    // Al crear, el contrato (al menos la jornada) es obligatorio.
+    // El contrato solo es obligatorio para docentes (se valida con el rol).
     const contractParsed = parseContractBody(b);
     if (!contractParsed.ok) {
       res.status(400).json({ error: contractParsed.error });
       return;
     }
-    if (!contractParsed.provided || contractParsed.value == null) {
-      res.status(400).json({
-        error: "El tipo de contrato es obligatorio: tiempo completo o medio tiempo",
-      });
-      return;
-    }
-    const contractInput = contractParsed.value;
+    const contractInput = contractParsed.provided ? contractParsed.value : null;
 
     let areaId = parsePositiveInt(b.area_id ?? b.areaId);
     let schoolId = parsePositiveInt(b.school_id ?? b.schoolId);
@@ -972,12 +966,22 @@ router.post("/planta-activa", async (req: Request, res: Response) => {
       }
     }
 
-    const contractTypeId = await resolveContractTypeId(
-      pool,
-      prefix,
-      contractInput,
-      newRoleIsDocente
-    );
+    if (newRoleIsDocente && contractInput == null) {
+      res.status(400).json({
+        error:
+          "El tipo de contrato es obligatorio para docentes: tiempo completo o medio tiempo",
+      });
+      return;
+    }
+    const contractTypeId =
+      contractInput != null
+        ? await resolveContractTypeId(
+            pool,
+            prefix,
+            contractInput,
+            newRoleIsDocente
+          )
+        : null;
 
     const inserted = await pool.query(
       `INSERT INTO ${prefix}person (
@@ -1462,7 +1466,7 @@ router.patch("/planta-activa/:id", async (req: Request, res: Response) => {
         typeof b.is_active === "boolean"
           ? b.is_active
           : parseBoolFlag(b.is_active);
-      sets.push(`is_active = ${i}`);
+      sets.push(`is_active = $${i}`);
       values.push(nextIsActive);
       i++;
     }
@@ -1498,7 +1502,7 @@ router.patch("/planta-activa/:id", async (req: Request, res: Response) => {
           roleIsDocente
         );
       }
-      sets.push(`contract_type_id = ${i}`);
+      sets.push(`contract_type_id = $${i}`);
       values.push(contractTypeId);
       i++;
     }

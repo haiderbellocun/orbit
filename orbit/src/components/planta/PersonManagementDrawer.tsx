@@ -14,6 +14,7 @@ import type {
   CatalogRole,
   CatalogSchool,
 } from '@/src/lib/api';
+import { isDocenteRoleName } from '@/src/lib/plantaActivaAccess';
 import { PLANTA_SELECT_CLASS, roleSkipsAutoVacancy } from '@/src/lib/plantaMappers';
 import {
   canHaveDirectReports,
@@ -36,7 +37,7 @@ export type PlantaEditForm = {
   role_id: string;
   is_active: boolean;
   create_vacancy: boolean;
-  /** '' = sin contrato (solo al editar; al crear es obligatorio). */
+  /** '' = sin contrato (al crear, los docentes deben elegir uno). */
   contract_schedule: '' | ContractSchedule;
   contract_type: string;
   contract_modality: string;
@@ -546,7 +547,10 @@ export const PersonManagementDrawer: React.FC<PersonManagementDrawerProps> = ({
                   </div>
                 </section>
                 <ContractSection
-                  mode={mode}
+                  required={
+                    mode === 'create' &&
+                    isDocenteRoleName(roles.find((r) => String(r.id) === form.role_id)?.name)
+                  }
                   form={form}
                   setForm={setForm}
                   savedContract={person?.contract}
@@ -822,16 +826,16 @@ function RequiredMark() {
 
 /**
  * Contrato de la persona. La jornada define sola las horas semanales (42/21)
- * que usan Carga Académica y Balance carga. Al crear es obligatoria.
+ * que usan Carga Académica y Balance carga. Es obligatoria al crear docentes.
  */
 function ContractSection({
-  mode,
+  required,
   form,
   setForm,
   savedContract,
   disabled,
 }: {
-  mode: 'create' | 'edit';
+  required: boolean;
   form: PlantaEditForm;
   setForm: React.Dispatch<React.SetStateAction<PlantaEditForm>>;
   savedContract: PlantaContract | null | undefined;
@@ -862,7 +866,7 @@ function ContractSection({
       <label className="block space-y-1.5">
         <span className={labelClass}>
           Tipo de contrato
-          {mode === 'create' && <RequiredMark />}
+          {required && <RequiredMark />}
         </span>
         <select
           value={form.contract_schedule}
@@ -870,10 +874,10 @@ function ContractSection({
             set({ contract_schedule: e.target.value as PlantaEditForm['contract_schedule'] })
           }
           className={PLANTA_SELECT_CLASS}
-          required={mode === 'create'}
+          required={required}
           disabled={disabled}
         >
-          {mode === 'create' ? (
+          {required ? (
             <option value="" disabled>
               Seleccione tipo de contrato
             </option>

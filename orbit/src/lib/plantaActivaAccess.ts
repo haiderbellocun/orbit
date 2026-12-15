@@ -50,15 +50,19 @@ function normalizeRoleLabel(s: string | null | undefined): string {
     .replace(/\s+/g, " ");
 }
 
-export function isLiteOrDocenteRoleName(roleName: string | undefined): boolean {
+export function isDocenteRoleName(roleName: string | undefined): boolean {
   const normalized = normalizeRoleLabel(roleName);
-  if (!normalized) return false;
-  if (normalized === "LITE" || normalized === "LIDER") return true;
   return (
     normalized === "DOCENTE" ||
     normalized === "DOCENTES" ||
     normalized.startsWith("DOCENTES ")
   );
+}
+
+export function isLiteOrDocenteRoleName(roleName: string | undefined): boolean {
+  const normalized = normalizeRoleLabel(roleName);
+  if (normalized === "LITE" || normalized === "LIDER") return true;
+  return isDocenteRoleName(roleName);
 }
 
 export function shouldExcludeLiteAndDocenteFromPlantaView(

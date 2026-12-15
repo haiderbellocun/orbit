@@ -40,6 +40,7 @@ import {
 import {
   canEditPlantaPersonArea,
   shouldExcludeLiteAndDocenteFromPlantaView,
+  isDocenteRoleName,
   isLiteOrDocenteRoleName,
 } from '@/src/lib/plantaActivaAccess';
 import { mapPlantaFromApi, PLANTA_SELECT_CLASS } from '@/src/lib/plantaMappers';
@@ -924,7 +925,13 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
       setFormError('La escuela es obligatoria');
       return;
     }
-    if (formMode === 'create' && !editForm.contract_schedule) {
+    // Solo los docentes necesitan contrato; LITE y demás roles pueden ir sin él.
+    const selectedRole = roles.find((r) => String(r.id) === editForm.role_id);
+    if (
+      formMode === 'create' &&
+      isDocenteRoleName(selectedRole?.name) &&
+      !editForm.contract_schedule
+    ) {
       setFormError('Elige el tipo de contrato: tiempo completo o medio tiempo');
       return;
     }
@@ -961,7 +968,7 @@ export const PlantaActivaView: React.FC<PlantaActivaViewProps> = ({
           program_id: editForm.program_id ? Number(editForm.program_id) : null,
           role_id: editForm.role_id ? Number(editForm.role_id) : null,
           is_active: editForm.is_active,
-          contract: contractPayload!,
+          contract: contractPayload,
         });
         closeEdit();
         setSaveNotice('Persona creada correctamente.');

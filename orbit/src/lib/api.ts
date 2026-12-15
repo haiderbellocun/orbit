@@ -1045,8 +1045,8 @@ export type CreatePlantaPersonPayload = {
   program_id?: number | null;
   role_id?: number | null;
   is_active?: boolean;
-  /** Obligatorio al crear: al menos la jornada. */
-  contract: PlantaContractPayload;
+  /** Obligatorio solo para docentes (al menos la jornada); null = sin contrato. */
+  contract: PlantaContractPayload | null;
 };
 
 export async function getPlantaActiva(
