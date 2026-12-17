@@ -8,12 +8,20 @@
  *   2. Contratos: si (tipo, inicio, fin, jornada, modalidad) del Excel difiere,
  *      reasigna contract_type_id a uno existente con esos valores o lo crea
  *      (no modifica contract_type compartidos).
- *   3. LITE (manager_id por CEDU), estado (is_active por FECHA RETIRO / estado),
- *      escuela y nombre.
+ *   3. LITE (manager_id por CEDU), estado (is_active por la columna Q
+ *      "Revision Datos": "Ok" = activo), escuela y nombre.
+ *      La jornada del contrato sale de "Horas Contrato" (42 / 21), que es la
+ *      que usa Balance carga para las horas de contrato.
  *   4. Crea los docentes del Excel que no existen en core.person.
  *
- * No toca a los docentes activos en DB que no están en el Excel (solo se reportan
- * en la auditoría). Correos que ya usa otra persona o con formato inválido se
+ * Avisa de los docentes que pasan a inactivo y tienen carga en periodos
+ * vigentes: Carga académica y Balance carga solo muestran activos, así que esa
+ * carga dejaría de verse (hay que reasignarla).
+ *
+ * El Excel es la base de docentes: todo DOCENTE (role_id 2) activo en DB que no
+ * está en "Base Docente" se inactiva (dic-2026), salvo Investigación CUN, que
+ * no viene en la Base Docente (su carga se ve en la pestaña Investigación). Los LITEs los maneja
+ * sync-lites-from-base-consolidada.mjs con "Base Lite". Correos que ya usa otra persona o con formato inválido se
  * omiten y se reportan.
  *
  * Uso (desde orbit-api):
@@ -48,8 +56,12 @@ async function loadDb(client) {
            p.is_active, p.role_id, p.role_eval, p.manager_id, p.school_id, p.program_id,
            p.campus_id, p.region_id, p.city_id, p.contract_type_id,
            ct.name AS ct_name, ct.start_date::text AS ct_start, ct.end_date::text AS ct_end,
-           ct.work_schedule, ct.modality
-      FROM core.person p LEFT JOIN core.contract_type ct ON ct.id = p.contract_type_id`);
+           ct.work_schedule, ct.modality,
+           s.name AS school_name, a.name AS area_name
+      FROM core.person p
+      LEFT JOIN core.contract_type ct ON ct.id = p.contract_type_id
+      LEFT JOIN core.school s ON s.id = p.school_id
+      LEFT JOIN core.area a ON a.id = COALESCE(p.area_id, s.area_id)`);
   const catalog = async (table) => {
     const m = new Map();
     for (const r of await q(`SELECT id, name FROM core.${table}`)) m.set(normKey(r.name), r.id);
@@ -61,6 +73,7 @@ async function loadDb(client) {
   const emailOwner = new Map();
   for (const p of persons) for (const e of [p.email, p.edu_email]) if (e && !emailOwner.has(e)) emailOwner.set(e, p.id);
   return {
+    persons,
     byDoc,
     emailOwner,
     schools: await catalog("school"),
@@ -176,7 +189,44 @@ function main_plan(excel, db) {
 
     if (cambios.length) updates.push({ person_id: p.id, cedula: x.cedula, nombre: x.nombre, set, contract, cambios });
   }
+  // Docentes activos en DB que no están en el Excel → inactivos.
+  for (const p of db.persons) {
+    if (String(p.role_id) !== String(ROLE_DOCENTE) || p.is_active === false) continue;
+    if (p.doc && excel.byDoc.has(p.doc)) continue;
+    if (/INVESTIGA/.test(`${norm(p.school_name)} ${norm(p.area_name)}`)) continue;
+    updates.push({
+      person_id: p.id,
+      cedula: p.doc,
+      nombre: p.full_name,
+      set: { is_active: false },
+      contract: null,
+      cambios: [`activo: "${p.is_active ?? true}" → "false" (no está en el Excel${p.doc ? "" : ", sin cédula"})`],
+      fuera_del_excel: true,
+    });
+  }
   return { updates, creates, skipped };
+}
+
+/** Carga en periodos vigentes (misma regla que src/sql/currentPeriods.ts). */
+async function currentLoadByPerson(client, personIds) {
+  if (!personIds.length) return new Map();
+  const { rows } = await client.query(
+    `SELECT al.person_id, COUNT(*)::int AS asignaciones,
+            string_agg(DISTINCT al.period_code, ', ' ORDER BY al.period_code) AS periodos
+       FROM academic_workload.academic_load al
+      WHERE al.person_id = ANY($1::bigint[])
+        AND al.period_code NOT IN (
+          SELECT x.period_code
+            FROM academic_workload.academic_load x
+            JOIN academic_workload.class_group cg
+              ON cg.subject_code = x.subject_code AND cg.group_code = x.group_code
+           WHERE x.period_code IS NOT NULL
+           GROUP BY x.period_code
+          HAVING MAX(cg.end_date) < CURRENT_DATE - 15)
+      GROUP BY al.person_id`,
+    [personIds]
+  );
+  return new Map(rows.map((r) => [String(r.person_id), r]));
 }
 
 async function contractId(client, tuple, created) {
@@ -197,69 +247,93 @@ async function contractId(client, tuple, created) {
   return ins.rows[0].id;
 }
 
+/** Lee el Excel y calcula los cambios contra la BD. No escribe. */
+export async function planDocentes(client, excelPath) {
+  const excel = readExcel(excelPath);
+  const db = await loadDb(client);
+  const plan = main_plan(excel, db);
+  const deactivated = plan.updates.filter((u) => u.set.is_active === false);
+  const loads = await currentLoadByPerson(client, deactivated.map((u) => u.person_id));
+  plan.inactivos_con_carga = deactivated
+    .filter((u) => loads.has(String(u.person_id)))
+    .map((u) => ({ cedula: u.cedula, nombre: u.nombre, ...loads.get(String(u.person_id)) }));
+  plan.problemas_excel = excel.problems;
+  plan.activos_db = db.persons.filter((p) => String(p.role_id) === String(ROLE_DOCENTE) && p.is_active !== false).length;
+
+  const count = (re) => plan.updates.filter((u) => u.cambios.some((c) => re.test(c))).length;
+  const resumen = {
+    docentes_a_actualizar: plan.updates.length,
+    "  edu_email (vacío)": count(/^edu_email/),
+    "  email (vacío)": count(/^email/),
+    "  sede (vacía)": count(/^sede/),
+    "  regional (vacía)": count(/^regional/),
+    "  ciudad (vacía)": count(/^ciudad/),
+    "  contrato": count(/^contrato/),
+    "  lite": count(/^lite/),
+    "  activo": count(/^activo/),
+    "    de ellos, inactivados por no estar en el Excel": plan.updates.filter((u) => u.fuera_del_excel).length,
+    "  escuela": count(/^escuela/),
+    "  nombre": count(/^nombre/),
+    docentes_a_crear: plan.creates.length,
+    "  activos": plan.creates.filter((c) => c.row.is_active).length,
+    "  sin correo": plan.creates.filter((c) => !c.row.edu_email).length,
+    omitidos_o_avisos: plan.skipped.length,
+    "pasan a inactivo CON carga vigente": plan.inactivos_con_carga.length,
+    problemas_excel: excel.problems.length,
+  };
+  return { resumen, ...plan };
+}
+
+/** Escribe el plan. Quien llama abre y cierra la transacción. */
+export async function applyDocentes(client, plan) {
+  const contractsCreated = [];
+  for (const u of plan.updates) {
+    const set = { ...u.set };
+    if (u.contract) set.contract_type_id = await contractId(client, u.contract, contractsCreated);
+    const cols = Object.keys(set);
+    if (!cols.length) continue;
+    await client.query(
+      `UPDATE core.person SET ${cols.map((c, i) => `${c} = $${i + 2}`).join(", ")}, updated_at = now() WHERE id = $1`,
+      [u.person_id, ...cols.map((c) => set[c])]
+    );
+  }
+  const createdIds = [];
+  for (const c of plan.creates) {
+    const row = { ...c.row };
+    if (c.contract) row.contract_type_id = await contractId(client, c.contract, contractsCreated);
+    const cols = Object.keys(row);
+    const ins = await client.query(
+      `INSERT INTO core.person (${cols.join(", ")}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(", ")})
+       ON CONFLICT (document) DO NOTHING RETURNING id`,
+      cols.map((k) => row[k])
+    );
+    if (ins.rowCount) createdIds.push({ id: ins.rows[0].id, cedula: c.cedula });
+  }
+  return { updated: plan.updates.length, created: createdIds.length, contract_types_created: contractsCreated.length, createdIds };
+}
+
 async function main() {
-  const excel = readExcel();
   const pool = createPool({ readOnly: !APPLY });
   const client = await pool.connect();
   try {
-    const db = await loadDb(client);
-    const plan = main_plan(excel, db);
-
-    const count = (re) => plan.updates.filter((u) => u.cambios.some((c) => re.test(c))).length;
-    const resumen = {
-      modo: APPLY ? "APPLY" : "DRY-RUN",
-      docentes_a_actualizar: plan.updates.length,
-      "  edu_email (vacío)": count(/^edu_email/),
-      "  email (vacío)": count(/^email/),
-      "  sede (vacía)": count(/^sede/),
-      "  regional (vacía)": count(/^regional/),
-      "  ciudad (vacía)": count(/^ciudad/),
-      "  contrato": count(/^contrato/),
-      "  lite": count(/^lite/),
-      "  activo": count(/^activo/),
-      "  escuela": count(/^escuela/),
-      "  nombre": count(/^nombre/),
-      docentes_a_crear: plan.creates.length,
-      "  activos": plan.creates.filter((c) => c.row.is_active).length,
-      "  sin correo": plan.creates.filter((c) => !c.row.edu_email).length,
-      omitidos_o_avisos: plan.skipped.length,
-    };
+    const plan = await planDocentes(client);
     fs.mkdirSync(OUT_DIR, { recursive: true });
-    fs.writeFileSync(path.join(OUT_DIR, `sync-plan${APPLY ? "-applied" : ""}.json`), JSON.stringify({ resumen, ...plan }, null, 2));
-    console.table(resumen);
-
+    const out = path.join(OUT_DIR, `sync-plan${APPLY ? "-applied" : ""}.json`);
+    fs.writeFileSync(out, JSON.stringify(plan, null, 2));
+    console.table({ modo: APPLY ? "APPLY" : "DRY-RUN", ...plan.resumen });
+    if (plan.inactivos_con_carga.length) {
+      console.log("\nPasan a inactivo y tienen carga vigente (dejaría de verse en Balance carga):");
+      console.table(plan.inactivos_con_carga.slice(0, 40));
+    }
     if (!APPLY) {
-      console.log(`\nDry-run. Plan: ${path.join(OUT_DIR, "sync-plan.json")}`);
+      console.log(`\nDry-run. Plan: ${out}`);
       return;
     }
 
-    const contractsCreated = [];
     await client.query("BEGIN");
     await client.query("SET LOCAL lock_timeout = '10s'");
-    for (const u of plan.updates) {
-      const set = { ...u.set };
-      if (u.contract) set.contract_type_id = await contractId(client, u.contract, contractsCreated);
-      const cols = Object.keys(set);
-      if (!cols.length) continue;
-      await client.query(
-        `UPDATE core.person SET ${cols.map((c, i) => `${c} = $${i + 2}`).join(", ")}, updated_at = now() WHERE id = $1`,
-        [u.person_id, ...cols.map((c) => set[c])]
-      );
-    }
-    const createdIds = [];
-    for (const c of plan.creates) {
-      const row = { ...c.row };
-      if (c.contract) row.contract_type_id = await contractId(client, c.contract, contractsCreated);
-      const cols = Object.keys(row);
-      const ins = await client.query(
-        `INSERT INTO core.person (${cols.join(", ")}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(", ")})
-         ON CONFLICT (document) DO NOTHING RETURNING id`,
-        cols.map((k) => row[k])
-      );
-      if (ins.rowCount) createdIds.push({ id: ins.rows[0].id, cedula: c.cedula });
-    }
+    const result = await applyDocentes(client, plan);
     await client.query("COMMIT");
-    const result = { updated: plan.updates.length, created: createdIds.length, contract_types_created: contractsCreated.length, createdIds };
     fs.writeFileSync(path.join(OUT_DIR, "sync-result.json"), JSON.stringify(result, null, 2));
     console.log(result.updated, "actualizados ·", result.created, "creados ·", result.contract_types_created, "contract_type nuevos");
   } catch (err) {
@@ -271,7 +345,9 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exitCode = 1;
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
+}

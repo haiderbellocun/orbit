@@ -19,6 +19,8 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
+# Los usa el job programado de la Base Consolidada (sync-base-consolidada-job.mjs).
+COPY scripts ./scripts
 
 EXPOSE 8080
 

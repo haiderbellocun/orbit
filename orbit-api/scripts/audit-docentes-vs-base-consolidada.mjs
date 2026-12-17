@@ -2,6 +2,10 @@
  * Auditoría de SOLO LECTURA: docentes de "Base Consolidada Entrega FC.xlsx"
  * (hojas "Base Docente" + "Origen") vs core.person.
  *
+ * Estado: columna Q "Revision Datos" ("Ok" = activo) cuando la hoja la trae;
+ * si no, FECHA RETIRO / ESTADO CONTRATACIÓN. Jornada: "Horas Contrato"
+ * (42 = tiempo completo, 21 = medio tiempo), que es la que usa Balance carga.
+ *
  * Cruza por cédula (solo dígitos) y compara campo a campo:
  *   nombre, correo (email / edu_email), tipo de contrato, fechas de contrato,
  *   jornada, modalidad, estado (activo), LITE (manager), escuela, sede
@@ -80,6 +84,16 @@ export function excelDate(v) {
   return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : s;
 }
 
+/** Jornada desde "Horas Contrato" (42 / 21); vacío si no aplica. */
+export function jornadaFromHours(horas) {
+  if (horas === 42) return "DOCENTES TIEMPO COMPLETO";
+  if (horas === 21) return "DOCENTES MEDIO TIEMPO";
+  return "";
+}
+
+/** Estado en "Revision Datos" (columna Q de Base Docente): "Ok" = activo. */
+const isRevisionOk = (r) => norm(r["Revision Datos"]) === "OK";
+
 export function readExcel(EXCEL = DEFAULT_EXCEL) {
   if (!fs.existsSync(EXCEL)) throw new Error(`No existe el Excel: ${EXCEL}`);
   const wb = XLSX.readFile(EXCEL);
@@ -91,6 +105,18 @@ export function readExcel(EXCEL = DEFAULT_EXCEL) {
     if (d && !origenByDoc.has(d)) origenByDoc.set(d, r);
   }
 
+  // Columna Q ("Revision Datos") manda sobre FECHA RETIRO / ESTADO CONTRATACIÓN
+  // cuando la hoja la trae (base dic-2026 en adelante).
+  const hasRevision = base.length > 0 && "Revision Datos" in base[0];
+  // Si una cédula se repite, vale la fila "Ok" (activa) sobre las inactivas.
+  const okRowByDoc = new Map();
+  if (hasRevision) {
+    base.forEach((r, i) => {
+      const d = digits(r["Identificación"]);
+      if (d && isRevisionOk(r) && !okRowByDoc.has(d)) okRowByDoc.set(d, i);
+    });
+  }
+
   const problems = [];
   const byDoc = new Map();
   base.forEach((r, i) => {
@@ -100,13 +126,23 @@ export function readExcel(EXCEL = DEFAULT_EXCEL) {
       if (str(r.Nombres) || str(r["CORREO DOCENTE"])) problems.push({ fila: row, cedula: "", problema: "Fila sin cédula", detalle: `${str(r.Nombres)} ${str(r.Apellidos)}` });
       return;
     }
+    if (okRowByDoc.has(doc) && okRowByDoc.get(doc) !== i) {
+      problems.push({ fila: row, cedula: doc, problema: "Cédula duplicada en Excel", detalle: `se usa la fila Ok (${okRowByDoc.get(doc) + 2})` });
+      return;
+    }
     if (byDoc.has(doc)) {
       problems.push({ fila: row, cedula: doc, problema: "Cédula duplicada en Excel", detalle: `también en fila ${byDoc.get(doc).fila}` });
       return;
     }
     const o = origenByDoc.get(doc) ?? {};
     const retiro = r["FECHA RETIRO"];
-    const estado = str(r["ESTADO CONTRATACIÓN"]);
+    const estado = str(r["ESTADO CONTRATACIÓN"]) || str(r["Revision Datos"]);
+    const horasRaw = Number.parseInt(str(r["Horas Contrato"]), 10);
+    const horas = Number.isFinite(horasRaw) ? horasRaw : null;
+    const nomina = str(r["Descripción Clase Nómina"]);
+    const activo = hasRevision
+      ? isRevisionOk(r)
+      : norm(retiro) === "ACTIVO" && !/INACTIVO|RENUNCIA|DESISTE/.test(norm(estado));
     const rec = {
       fila: row,
       cedula: doc,
@@ -116,7 +152,9 @@ export function readExcel(EXCEL = DEFAULT_EXCEL) {
       fecha_inicio: excelDate(r["Fecha Inicio"]),
       fecha_fin: excelDate(r["Fecha Vencimiento"]),
       fecha_retiro: norm(retiro) === "ACTIVO" ? "" : excelDate(retiro),
-      jornada: str(r["Descripción Clase Nómina"]),
+      // Las horas de contrato mandan; la clase de nómina solo si no hay horas.
+      jornada: jornadaFromHours(horas) || (/DOCENTES/i.test(nomina) ? nomina : ""),
+      horas_contrato: horas,
       modalidad: str(r.Modalidad),
       sede: str(r["Nombre Área"]),
       centro_costo: str(r["Nombre Centro Costo"]),
@@ -126,13 +164,15 @@ export function readExcel(EXCEL = DEFAULT_EXCEL) {
       regional: str(o["Nombre Nivel 2"]),
       ciudad: str(o["Nombre Nivel 3"]),
       estado_contratacion: estado,
-      activo: norm(retiro) === "ACTIVO" && !/INACTIVO|RENUNCIA|DESISTE/.test(norm(estado)),
+      activo,
     };
     byDoc.set(doc, rec);
     if (!rec.correo) problems.push({ fila: row, cedula: doc, problema: "Sin correo docente", detalle: rec.nombre });
     else if (!/@cun\.edu\.co$/.test(rec.correo)) problems.push({ fila: row, cedula: doc, problema: "Correo no institucional", detalle: rec.correo });
     if (!rec.lite_cc && rec.activo) problems.push({ fila: row, cedula: doc, problema: "Activo sin LITE (CEDU)", detalle: rec.nombre });
-    if (norm(retiro) === "ACTIVO" && /FINALIZACION/.test(norm(estado))) problems.push({ fila: row, cedula: doc, problema: "Marcado activo con estado 'Finalización Contrato'", detalle: rec.nombre });
+    if (hasRevision && activo !== (norm(retiro) === "ACTIVO")) problems.push({ fila: row, cedula: doc, problema: "Columna Q y FECHA RETIRO no coinciden (manda Q)", detalle: `${rec.nombre}: Q="${str(r["Revision Datos"])}", retiro="${str(retiro)}"` });
+    if (horas != null && nomina && jornadaFromHours(horas) && norm(nomina) !== norm(jornadaFromHours(horas))) problems.push({ fila: row, cedula: doc, problema: "Horas Contrato y clase de nómina no coinciden (mandan las horas)", detalle: `${rec.nombre}: ${horas} h vs "${nomina}"` });
+    if (!hasRevision && norm(retiro) === "ACTIVO" && /FINALIZACION/.test(norm(estado))) problems.push({ fila: row, cedula: doc, problema: "Marcado activo con estado 'Finalización Contrato'", detalle: rec.nombre });
     if (!rec.tipo_contrato || !rec.jornada) problems.push({ fila: row, cedula: doc, problema: "Sin tipo de contrato / jornada", detalle: rec.nombre });
   });
   return { byDoc, problems };

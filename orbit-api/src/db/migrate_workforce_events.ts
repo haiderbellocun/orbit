@@ -101,6 +101,7 @@ const SEED_EVENT_TYPES = [
   { name: "PERMISO", description: "Permisos (seguimiento tomado / no tomado)" },
   { name: "SANCION", description: "Sanciones" },
   { name: "INCAPACIDAD", description: "Incapacidades médicas" },
+  { name: "VACACIONES", description: "Vacaciones" },
   { name: "OTRO", description: "Otras novedades" },
 ] as const;
 
